@@ -74,3 +74,38 @@ Known baseline failure (not fixed):
 - `behavior`: FAIL (4 errors: `Couldn't resolve reference to Element 'isEmpty'` / `'size'`) and the `.expect` check `attribute noFlags : Boolean = SequenceFunctions::isEmpty\(flags\) or SequenceFunctions::size\(flags\) < 2;` is missing. The export drops the `SequenceFunctions::` qualifier.
 
 Cause (identified by diff, not yet verified by rebuild): the fix for "standard library call keeps its qualified name" (`getInvokedTypeName` in `SysMLElementSerializer.java`) exists only as an uncommitted edit in the main checkout and was deliberately left out of this branch. bp2 was built with it. So the branch as committed does not reproduce bp2 on that fixture; committing that edit would be expected to close the gap.
+
+That edit was later committed (`eb7ad6c2`); with the bp3 image below all three fixtures pass.
+
+## The bp3 image (model walkthrough)
+
+`syson-benchmark:v2026.9.6-bp3` is built from source with the commands above; only the tag differs. It is built for the local platform only (macOS arm64 gives a `linux/arm64` image), stays local and is not pushed. `build.sh` (class swap into the published image, `PUSH_IMAGE` for a multi-platform push) is not used for bp3: the walkthrough adds classes, a GraphQL schema, a Liquibase change log and frontend code, which a class swap cannot carry.
+
+```bash
+export JAVA_HOME=/opt/homebrew/opt/openjdk@21; export PATH=$JAVA_HOME/bin:$PATH
+CI=true npm ci && CI=true npm run build
+rm -rf backend/application/syson-frontend/src/main/resources/static
+mkdir -p backend/application/syson-frontend/src/main/resources/static
+cp -R frontend/syson/dist/* backend/application/syson-frontend/src/main/resources/static
+mvn -B -e clean package -DskipTests -Dcheckstyle.skip=true -pl backend/application/syson-application -am
+docker build -t syson-benchmark:v2026.9.6-bp3 backend/application/syson-application
+git checkout -- backend/services/syson-direct-edit-grammar   # if the ANTLR files show as modified
+SYSML_OTS=/path/to/sysml-ots IMAGE=syson-benchmark:v2026.9.6-bp3 benchmark-patch/test.sh
+```
+
+Build the image before running `mvn clean verify` (or after it, with the `package` step again): `verify` starts with `clean`, and the image copies `target/syson-application-*.jar`. Clear the old `static` folder first so that bundles of earlier builds do not end up in the jar.
+
+Database: the image's `application.properties` sets `spring.liquibase.change-log=classpath:db/syson/db.changelog-master.xml`. That master includes Sirius Web's `db/db.changelog-master.xml` and then adds the `syson_walkthrough` table. A deployment that overrides `spring.liquibase.change-log` (environment variable `SPRING_LIQUIBASE_CHANGELOG` or a properties file) must point it at `classpath:db/syson/db.changelog-master.xml`; pointing it at Sirius Web's master leaves the `syson_walkthrough` table out, so walkthroughs cannot be stored or read (not tried; follows from the change logs). An existing bp2 database upgrades in place: on first start Liquibase runs only the walkthrough change set (`Run: 1, Previously run: 22`) and the Sirius Web change sets keep their file names, so none is run again.
+
+Checks done on the bp3 image (2026-12-12):
+
+- `mvn -B -e clean verify -Dcheckstyle.skip=true`: same result as the baseline: `syson-application` `Tests run: 1197, Failures: 1` (the 65 extra tests are the walkthrough tests), the one failure being `ExpressionsControllersIntegrationTests.topLevelExpressionTextualRepresentation`; all earlier modules pass. It took 49.5 min on a loaded machine. Frontend: `npx vitest run` in `frontend/syson-components`, 41 tests in 8 files pass.
+
+- `benchmark-patch/test.sh`: `behavior`, `constructs` and `station` all OK (0 errors, 0 warnings), content checks OK.
+- Upgrade: a bp2 database with a project, opened by bp3, keeps the project, model and diagram; `databasechangelog` goes from 22 to 23 rows, the new row being `db/syson/walkthrough.changelog.xml::2026-12-12-create-syson-walkthrough::micro1`.
+- `docker compose restart` keeps an uploaded walkthrough (same steps, same resolved ids).
+- Playwright end-to-end test `integration-tests-playwright/playwright/e2e/walkthrough.spec.ts` passes (see below for how to run the suite against a local image).
+
+## Running the Playwright suite against a local image
+
+`playwright.config.ts` uses `http://localhost:8080` when `CI` is set and `http://localhost:5173` otherwise, and `PlaywrightProject` always sends its GraphQL calls to `http://localhost:8080/api/graphql`. When port 8080 is free, publish the image there and run `CI=true npx playwright test --project=chromium` from `integration-tests-playwright` (the `firefox` project needs `npx playwright install firefox`; `@playwright/test` 1.62.0 expects Chromium build 1234). When 8080 is taken, a local config that extends `playwright.config.ts` with another `baseURL` plus a forwarding proxy for the fixed API address works, but must not be committed (the general purpose tests scan every `.ts` file of the folder).
