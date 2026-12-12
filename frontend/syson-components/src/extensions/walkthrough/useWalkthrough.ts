@@ -13,7 +13,12 @@
 import { gql, useQuery } from '@apollo/client';
 import { useMultiToast } from '@eclipse-sirius/sirius-components-core';
 import { useEffect } from 'react';
-import { GQLGetWalkthroughData, GQLGetWalkthroughVariables, UseWalkthroughValue } from './useWalkthrough.types';
+import {
+  GQLGetWalkthroughData,
+  GQLGetWalkthroughVariables,
+  UseWalkthroughValue,
+  WalkthroughRefetchResult,
+} from './useWalkthrough.types';
 
 export const getWalkthroughQuery = gql`
   query getWalkthrough($editingContextId: ID!) {
@@ -57,9 +62,14 @@ export const useWalkthrough = (editingContextId: string): UseWalkthroughValue =>
     walkthrough,
     loading,
     error: !!error && !loadedData,
-    refetch: () => {
-      // A failed refetch is reported by the error state and the toast above.
-      refetch().catch(() => {});
-    },
+    refetch: () =>
+      refetch().then(
+        (result): WalkthroughRefetchResult => ({
+          fetched: true,
+          walkthrough: result.data?.viewer.editingContext.walkthrough ?? null,
+        }),
+        // A failed refetch is reported by the error state and the toast above.
+        (): WalkthroughRefetchResult => ({ fetched: false })
+      ),
   };
 };

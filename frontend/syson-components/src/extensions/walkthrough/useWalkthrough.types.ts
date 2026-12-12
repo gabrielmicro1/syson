@@ -32,8 +32,14 @@ export interface UseWalkthroughValue {
    * fetch keeps the loaded data and leaves this false.
    */
   error: boolean;
-  refetch: () => void;
+  /**
+   * Fetches the walkthrough again. Never rejects: a failure is reported by the error state and a toast, and
+   * resolves to { fetched: false }.
+   */
+  refetch: () => Promise<WalkthroughRefetchResult>;
 }
+
+export type WalkthroughRefetchResult = { fetched: true; walkthrough: GQLWalkthrough | null } | { fetched: false };
 
 export interface GQLGetWalkthroughVariables {
   editingContextId: string;

@@ -89,7 +89,7 @@ describe('useShowStep', () => {
   it('opens the diagram, then applies the elements everywhere once the diagram is displayed and ready', () => {
     const { result, rerender } = renderHook(() => useShowStep());
 
-    act(() => result.current(step('d1', ['a', 'b'])));
+    act(() => result.current.showStep(step('d1', ['a', 'b'])));
     expect(mocks.calls).toEqual(['setSelection:d1']);
 
     mocks.displayedRepresentationId = 'd1';
@@ -104,7 +104,7 @@ describe('useShowStep', () => {
     const { result } = renderHook(() => useShowStep());
     act(() => setDiagramReady('d1', true));
 
-    act(() => result.current(step('d1', ['a'])));
+    act(() => result.current.showStep(step('d1', ['a'])));
     expect(mocks.calls).toEqual(['setSelection:d1']);
   });
 
@@ -112,7 +112,7 @@ describe('useShowStep', () => {
     mocks.displayedRepresentationId = 'd2';
     const { result } = renderHook(() => useShowStep());
 
-    act(() => result.current(step(null, ['c'])));
+    act(() => result.current.showStep(step(null, ['c'])));
     expect(mocks.calls).toEqual(['setSelection:c', 'explorer:c', 'representation:c']);
   });
 
@@ -120,8 +120,8 @@ describe('useShowStep', () => {
     vi.useFakeTimers();
     const { result, rerender } = renderHook(() => useShowStep());
 
-    act(() => result.current(step('d1', ['a'])));
-    act(() => result.current(step('d2', ['b'])));
+    act(() => result.current.showStep(step('d1', ['a'])));
+    act(() => result.current.showStep(step('d2', ['b'])));
     mocks.displayedRepresentationId = 'd2';
     rerender();
     act(() => setDiagramReady('d1', true));
@@ -143,7 +143,7 @@ describe('useShowStep', () => {
     vi.useFakeTimers();
     const { result } = renderHook(() => useShowStep());
 
-    act(() => result.current(step('d1', ['a'])));
+    act(() => result.current.showStep(step('d1', ['a'])));
     act(() => {
       vi.advanceTimersByTime(4900);
     });
@@ -158,7 +158,7 @@ describe('useShowStep', () => {
     vi.useFakeTimers();
     const { result, rerender } = renderHook(() => useShowStep());
 
-    act(() => result.current(step('d1', ['a'])));
+    act(() => result.current.showStep(step('d1', ['a'])));
     mocks.displayedRepresentationId = 'd2';
     rerender();
     act(() => setDiagramReady('d2', true));
@@ -174,7 +174,7 @@ describe('useShowStep', () => {
     mocks.displayedRepresentationId = 'd2';
     const { result } = renderHook(() => useShowStep());
 
-    expect(() => act(() => result.current(step(null, ['c'])))).not.toThrow();
+    expect(() => act(() => result.current.showStep(step(null, ['c'])))).not.toThrow();
     expect(mocks.calls).toEqual(['setSelection:c', 'explorer:c', 'representation:c']);
   });
 
@@ -183,7 +183,7 @@ describe('useShowStep', () => {
     mocks.displayedRepresentationId = 'd1';
     const { result } = renderHook(() => useShowStep());
 
-    act(() => result.current(step('d1', ['a'])));
+    act(() => result.current.showStep(step('d1', ['a'])));
     act(() => {
       vi.advanceTimersByTime(5100);
     });
@@ -214,11 +214,11 @@ describe('useShowStep', () => {
     mocks.displayedRepresentationId = 'd1';
     const { result } = renderHook(() => useShowStep());
 
-    act(() => result.current(step('d1', ['a'])));
+    act(() => result.current.showStep(step('d1', ['a'])));
     act(() => {
       vi.advanceTimersByTime(5100);
     });
-    act(() => result.current(step(null, [])));
+    act(() => result.current.showStep(step(null, [])));
     act(() => setDiagramReady('d1', true));
 
     expect(mocks.calls).toEqual(['setSelection:d1', 'setSelection:a', 'explorer:a', 'representation:a']);
@@ -229,7 +229,7 @@ describe('useShowStep', () => {
     mocks.displayedRepresentationId = 'd1';
     const { result } = renderHook(() => useShowStep());
 
-    act(() => result.current(step('d1', ['a'])));
+    act(() => result.current.showStep(step('d1', ['a'])));
     act(() => setDiagramArranging('d1', true));
     act(() => {
       vi.advanceTimersByTime(29000);
@@ -247,7 +247,7 @@ describe('useShowStep', () => {
     mocks.displayedRepresentationId = 'd1';
     const { result } = renderHook(() => useShowStep());
 
-    act(() => result.current(step('d1', ['a'])));
+    act(() => result.current.showStep(step('d1', ['a'])));
     act(() => setDiagramArranging('d1', true));
     act(() => {
       vi.advanceTimersByTime(12000);

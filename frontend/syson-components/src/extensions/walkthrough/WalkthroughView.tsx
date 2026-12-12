@@ -35,6 +35,7 @@ import { useStepPosition } from './useStepPosition';
 import { useWalkthrough } from './useWalkthrough';
 import { useWalkthroughMutations } from './useWalkthroughMutations';
 import { clearArrangeRequests, requestArrange } from './walkthroughArrangeRequests';
+import { clearFitRequests } from './walkthroughFitRequests';
 import { useDiagramUnarranged } from './walkthroughUnarrangedDiagrams';
 import { WalkthroughStepText } from './WalkthroughStepText';
 import { WalkthroughViewState } from './WalkthroughView.types';
@@ -93,22 +94,47 @@ export const WalkthroughView = forwardRef<WorkbenchViewHandle, WorkbenchViewComp
     } = useWalkthroughMutations(editingContextId);
     const steps = walkthrough?.steps ?? [];
     const [position, setPosition] = useStepPosition(editingContextId, steps.length);
-    const showStep = useShowStep();
+    const { showStep, cancelStep } = useShowStep();
     const diagramNotArranged = useDiagramUnarranged(steps[position]?.representationId ?? null);
+    const lastStepRequest = useRef<number>(0);
 
-    useEffect(() => clearArrangeRequests, []);
+    useEffect(
+      () => () => {
+        // A refetch still running when the panel goes away must not show its step.
+        lastStepRequest.current = -1;
+        clearArrangeRequests();
+        clearFitRequests();
+      },
+      []
+    );
 
+    /**
+     * Shows the step text at once, then applies the step's view and selection from the walkthrough as refetched, so
+     * that a change of the model since the last fetch is taken into account; with the data in hand if the refetch
+     * fails. A newer step request cancels an older one that is still waiting for its refetch.
+     */
     const goToStep = (index: number) => {
       const step = steps[index];
-      if (step) {
-        setPosition(index);
-        clearArrangeRequests();
-        if (step.representationId) {
-          requestArrange(step.representationId);
-        }
-        showStep(step);
-        refetch();
+      if (!step) {
+        return;
       }
+      setPosition(index);
+      const stepRequest = lastStepRequest.current + 1;
+      lastStepRequest.current = stepRequest;
+      clearArrangeRequests();
+      cancelStep();
+      refetch().then((result) => {
+        if (stepRequest !== lastStepRequest.current) {
+          return;
+        }
+        const stepToShow = result.fetched ? result.walkthrough?.steps[index] ?? null : step;
+        if (stepToShow) {
+          if (stepToShow.representationId) {
+            requestArrange(stepToShow.representationId);
+          }
+          showStep(stepToShow);
+        }
+      });
     };
 
     const openFileChooser = () => {

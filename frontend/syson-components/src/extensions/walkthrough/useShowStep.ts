@@ -14,7 +14,16 @@ import { Selection, useSelection, useWorkbench } from '@eclipse-sirius/sirius-co
 import { useEffect, useState } from 'react';
 import { GQLWalkthroughStep } from './useWalkthrough.types';
 import { useDiagramArranging } from './walkthroughArrangingDiagrams';
+import { clearFitRequests, requestFit } from './walkthroughFitRequests';
 import { useDiagramReady } from './walkthroughReadyDiagrams';
+
+export interface UseShowStepValue {
+  showStep: (step: GQLWalkthroughStep) => void;
+  /**
+   * Forgets the step being shown: nothing still waiting for it is applied any more.
+   */
+  cancelStep: () => void;
+}
 
 interface PendingElementSelection {
   representationId: string;
@@ -63,8 +72,12 @@ const applyQuietly = (applySelection: ((selection: Selection) => void) | null | 
  * that arrive later replace the selected ones (observed on partsTreeView on a loaded machine), so the selection is
  * applied once more when the diagram reports itself ready, as long as the step is still the one being shown. A
  * step's selection is therefore applied at most twice.
+ *
+ * Each time the step's selection has been applied to its own diagram (a step that selects nothing counts too), the
+ * diagram is asked to bring the elements into view (see WalkthroughStepFit). Never for a step without a diagram, a
+ * diagram that is not displayed, or a step the reader has left.
  */
-export const useShowStep = (): ((step: GQLWalkthroughStep) => void) => {
+export const useShowStep = (): UseShowStepValue => {
   const { setSelection } = useSelection();
   const { displayedRepresentationMetadata, getDisplayedRepresentationHandle, getWorkbenchPanelHandles } =
     useWorkbench();
@@ -90,12 +103,25 @@ export const useShowStep = (): ((step: GQLWalkthroughStep) => void) => {
     }
   };
 
+  /**
+   * Applies the pending step to its diagram: selects its elements, if any, then asks the diagram, if it is the
+   * displayed one, to bring them into view.
+   */
+  const showPendingStep = ({ representationId, elementIds }: PendingElementSelection) => {
+    if (elementIds.length > 0) {
+      selectElements(elementIds, representationId);
+    }
+    if (representationId === displayedRepresentationId) {
+      requestFit(representationId, elementIds);
+    }
+  };
+
   useEffect(() => {
     if (!pending) {
       return undefined;
     }
     if (displayedRepresentationId === pending.representationId && pendingDiagramReady) {
-      selectElements(pending.elementIds, pending.representationId);
+      showPendingStep(pending);
       setPending(null);
       return undefined;
     }
@@ -103,7 +129,7 @@ export const useShowStep = (): ((step: GQLWalkthroughStep) => void) => {
       return undefined;
     }
     const selectElementsAnyway = () => {
-      selectElements(pending.elementIds, pending.representationId);
+      showPendingStep(pending);
       setPending({ ...pending, fallbackApplied: true });
     };
     const timeout = setTimeout(
@@ -113,17 +139,22 @@ export const useShowStep = (): ((step: GQLWalkthroughStep) => void) => {
     return () => clearTimeout(timeout);
   }, [pending, displayedRepresentationId, pendingDiagramReady, pendingDiagramArranging]);
 
-  return (step: GQLWalkthroughStep) => {
-    const { representationId, selectedElementIds } = step;
-    // Whatever the new step holds, the element selection still waiting for an earlier step must never be applied.
+  const cancelStep = () => {
     setPending(null);
+    clearFitRequests();
+  };
+
+  const showStep = (step: GQLWalkthroughStep) => {
+    const { representationId, selectedElementIds } = step;
+    // Whatever the new step holds, nothing still waiting for an earlier step must ever be applied.
+    cancelStep();
     if (representationId) {
       setSelection({ entries: [{ id: representationId }] });
-      if (selectedElementIds.length > 0) {
-        setPending({ representationId, elementIds: selectedElementIds, fallbackApplied: false });
-      }
+      setPending({ representationId, elementIds: selectedElementIds, fallbackApplied: false });
     } else if (selectedElementIds.length > 0) {
       selectElements(selectedElementIds, null);
     }
   };
+
+  return { showStep, cancelStep };
 };

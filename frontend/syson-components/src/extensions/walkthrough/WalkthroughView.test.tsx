@@ -264,7 +264,7 @@ describe('WalkthroughView', () => {
     const selections = mocks.setSelection.mock.calls.map((call) =>
       (call[0] as Selection).entries.map((entry) => entry.id)
     );
-    expect(selections).toEqual([['diagram-2']]);
+    expect(selections).toEqual([]);
   });
 
   it('shows an error state with Retry and no upload button when the walkthrough cannot be loaded', async () => {
@@ -298,14 +298,18 @@ describe('WalkthroughView', () => {
 
     expect(await screen.findByText('Step 1 of 3')).toBeTruthy();
     fireEvent.click(button('Show'));
+    // Let the refetch made by Show resolve before checking that it asked for nothing.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
     expect(takeArrangeRequest('diagram-2')).toBe(false);
 
     fireEvent.click(button('Next'));
     expect(await screen.findByText('Step 2 of 3')).toBeTruthy();
-    expect(takeArrangeRequest('diagram-2')).toBe(true);
+    await waitFor(() => expect(takeArrangeRequest('diagram-2')).toBe(true));
 
     fireEvent.click(button('Show'));
-    expect(takeArrangeRequest('diagram-2')).toBe(true);
+    await waitFor(() => expect(takeArrangeRequest('diagram-2')).toBe(true));
   });
 
   it('tells the reader of a read-only project that the diagram of the step is not arranged', async () => {
@@ -346,8 +350,8 @@ describe('WalkthroughView', () => {
     fireEvent.click(button('Next'));
     expect(await screen.findByText('Step 2 of 2')).toBeTruthy();
 
+    await waitFor(() => expect(takeArrangeRequest('diagram-b')).toBe(true));
     expect(takeArrangeRequest('diagram-a')).toBe(false);
-    expect(takeArrangeRequest('diagram-b')).toBe(true);
   });
 
   it('drops the outstanding arrange request when the panel unmounts', async () => {
@@ -358,5 +362,50 @@ describe('WalkthroughView', () => {
     unmount();
 
     expect(takeArrangeRequest('diagram-a')).toBe(false);
+  });
+
+  it('shows a step from the walkthrough as refetched, not as last loaded', async () => {
+    const renamed: GQLWalkthrough = {
+      ...threeSteps,
+      steps: threeSteps.steps.map((walkthroughStep, index) =>
+        index === 2 ? { ...walkthroughStep, selectedElementIds: ['element-renamed'] } : walkthroughStep
+      ),
+    };
+    renderWithMocks([{ ...walkthroughMock(threeSteps), maxUsageCount: 1 }, walkthroughMock(renamed)]);
+
+    expect(await screen.findByText('Step 1 of 3')).toBeTruthy();
+    mocks.displayDiagramOnSelection = false;
+    fireEvent.click(button('Next'));
+    fireEvent.click(button('Next'));
+    expect(screen.getByText('Step 3 of 3')).toBeTruthy();
+
+    await waitFor(() => {
+      const calls = mocks.setSelection.mock.calls.map((call) =>
+        (call[0] as Selection).entries.map((entry) => entry.id)
+      );
+      expect(calls).toEqual([['element-renamed']]);
+    });
+  });
+
+  it('shows the step with the data in hand when the refetch fails', async () => {
+    const withElement: GQLWalkthrough = {
+      ...threeSteps,
+      steps: threeSteps.steps.map((walkthroughStep, index) =>
+        index === 2 ? { ...walkthroughStep, selectedElementIds: ['element-c'] } : walkthroughStep
+      ),
+    };
+    renderWithMocks(loadedThenFailingMocks(withElement));
+
+    expect(await screen.findByText('Step 1 of 3')).toBeTruthy();
+    mocks.displayDiagramOnSelection = false;
+    fireEvent.click(button('Next'));
+    fireEvent.click(button('Next'));
+
+    await waitFor(() => {
+      const calls = mocks.setSelection.mock.calls.map((call) =>
+        (call[0] as Selection).entries.map((entry) => entry.id)
+      );
+      expect(calls).toEqual([['element-c']]);
+    });
   });
 });
