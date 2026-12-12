@@ -43,14 +43,20 @@ Notes:
 
 ## Run one test class
 
-Integration tests live in `syson-application` and need Docker (Testcontainers/PostgreSQL). Upstream modules must be built in the same reactor, so use `-am` with the failing-tests flag:
+Run from the repository root. Upstream modules are built in the same reactor (`-am`, up to `syson-application`), and the other modules skip the test filter (`-Dsurefire.failIfNoSpecifiedTests=false`). Use the `test` phase: it needs no jar and no frontend build. Checked 2026-12-12 with `WalkthroughParserTests` (15 tests, 15 s, no Docker needed because the test uses no Spring context):
 
 ```bash
-mvn -B -e verify -Dcheckstyle.skip=true -pl backend/application/syson-application -am \
-  -Dtest=ExpressionsControllersIntegrationTests -Dsurefire.failIfNoSpecifiedTests=false
+mvn -B -e test -Dcheckstyle.skip=true -pl backend/application/syson-application -am \
+  -Dtest=WalkthroughParserTests -Dsurefire.failIfNoSpecifiedTests=false
 ```
 
-A single method: `-Dtest=ExpressionsControllersIntegrationTests#topLevelExpressionTextualRepresentation`. For a test in a services module, replace the `-pl` value (for example `backend/services/syson-sysml-metamodel-services`). Not run as written for a unit-test module; the form above was not executed, only the full reactor was.
+Integration tests in `syson-application` (for example `ExpressionsControllersIntegrationTests`) use the same command with their class name; they need Docker (Testcontainers/PostgreSQL) and take longer. A single method: `-Dtest=ExpressionsControllersIntegrationTests#topLevelExpressionTextualRepresentation`. For a test in a services module, replace the `-pl` value (for example `backend/services/syson-sysml-metamodel-services`).
+
+Checkstyle of your own files (the reactor-wide build skips it because of one old file): the plugin is bound to `validate`, so this checks both modules in about 3 s and fails on errors in any file of the two modules:
+
+```bash
+mvn -B validate -pl backend/application/syson-application-configuration,backend/application/syson-application
+```
 
 ## Baseline test results (unchanged branch)
 
