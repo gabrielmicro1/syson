@@ -12,7 +12,7 @@
  *******************************************************************************/
 import { MockedProvider, MockedResponse } from '@apollo/client/testing';
 import { Selection } from '@eclipse-sirius/sirius-components-core';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getWalkthroughQuery } from './useWalkthrough';
 import { GQLWalkthrough } from './useWalkthrough.types';
@@ -21,6 +21,7 @@ import { WalkthroughView } from './WalkthroughView';
 const mocks = vi.hoisted(() => ({
   setSelection: vi.fn(),
   displayedRepresentationId: null as string | null,
+  displayDiagramOnSelection: true,
 }));
 
 vi.mock('@eclipse-sirius/sirius-components-core', async (importOriginal) => {
@@ -96,6 +97,28 @@ const walkthroughMock = (walkthrough: GQLWalkthrough | null): MockedResponse => 
   maxUsageCount: Number.POSITIVE_INFINITY,
 });
 
+const failingWalkthroughMock = (): MockedResponse => ({
+  request: { query: getWalkthroughQuery, variables: { editingContextId } },
+  error: new Error('The server is not reachable'),
+});
+
+const loadedThenFailingMocks = (walkthrough: GQLWalkthrough): MockedResponse[] => [
+  { ...walkthroughMock(walkthrough), maxUsageCount: 1 },
+  { ...failingWalkthroughMock(), maxUsageCount: Number.POSITIVE_INFINITY },
+];
+
+const renderWithMocks = (responses: MockedResponse[]) =>
+  render(
+    <MockedProvider mocks={responses}>
+      <WalkthroughView
+        id="walkthrough"
+        editingContextId={editingContextId}
+        readOnly={false}
+        initialConfiguration={null}
+      />
+    </MockedProvider>
+  );
+
 const renderView = (walkthrough: GQLWalkthrough | null, readOnly: boolean = false) =>
   render(
     <MockedProvider mocks={[walkthroughMock(walkthrough)]}>
@@ -114,14 +137,16 @@ beforeEach(() => {
   window.localStorage.clear();
   mocks.setSelection.mockReset();
   mocks.displayedRepresentationId = null;
+  mocks.displayDiagramOnSelection = true;
   mocks.setSelection.mockImplementation((selection: Selection) => {
-    if (selection.entries.length === 1 && selection.entries[0]?.id === 'diagram-2') {
+    if (mocks.displayDiagramOnSelection && selection.entries.length === 1 && selection.entries[0]?.id === 'diagram-2') {
       mocks.displayedRepresentationId = 'diagram-2';
     }
   });
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   cleanup();
 });
 
@@ -208,5 +233,49 @@ describe('WalkthroughView', () => {
 
     expect(await screen.findByText('Step 1 of 3')).toBeTruthy();
     expect(screen.getByText('First step')).toBeTruthy();
+  });
+
+  it('does not select the elements of a step the reader has already left', async () => {
+    mocks.displayDiagramOnSelection = false;
+    renderView(threeSteps);
+    expect(await screen.findByText('Step 1 of 3')).toBeTruthy();
+
+    vi.useFakeTimers();
+    fireEvent.click(button('Next'));
+    fireEvent.click(button('Next'));
+    act(() => {
+      vi.advanceTimersByTime(2500);
+    });
+
+    expect(screen.getByText('Step 3 of 3')).toBeTruthy();
+    const selections = mocks.setSelection.mock.calls.map((call) =>
+      (call[0] as Selection).entries.map((entry) => entry.id)
+    );
+    expect(selections).toEqual([['diagram-2']]);
+  });
+
+  it('shows an error state with Retry and no upload button when the walkthrough cannot be loaded', async () => {
+    renderWithMocks([failingWalkthroughMock(), walkthroughMock(threeSteps)]);
+
+    expect(await screen.findByText('The walkthrough could not be loaded.')).toBeTruthy();
+    expect(screen.queryByText('This project has no walkthrough.')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Upload walkthrough' })).toBeNull();
+
+    fireEvent.click(button('Retry'));
+
+    expect(await screen.findByText('Step 1 of 3')).toBeTruthy();
+    expect(screen.queryByText('The walkthrough could not be loaded.')).toBeNull();
+  });
+
+  it('keeps showing the loaded walkthrough when a later fetch fails', async () => {
+    renderWithMocks(loadedThenFailingMocks(threeSteps));
+
+    expect(await screen.findByText('Step 1 of 3')).toBeTruthy();
+    fireEvent.click(button('Next'));
+
+    expect(await screen.findByText('Step 2 of 3')).toBeTruthy();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.getByText('Step 2 of 3')).toBeTruthy();
+    expect(screen.queryByText('The walkthrough could not be loaded.')).toBeNull();
   });
 });

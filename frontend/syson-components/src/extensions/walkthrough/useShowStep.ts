@@ -56,15 +56,18 @@ export const useShowStep = (): ((step: GQLWalkthroughStep) => void) => {
     }
     const timeout = setTimeout(selectElements, DIAGRAM_DISPLAY_TIMEOUT_MS);
     return () => clearTimeout(timeout);
-  }, [pending, displayedRepresentationId]);
+  }, [pending, displayedRepresentationId, setSelection]);
 
   return (step: GQLWalkthroughStep) => {
     const { representationId, selectedElementIds } = step;
+    // Whatever the new step holds, the element selection still waiting for an earlier step must never be applied.
+    setPending(null);
     if (representationId) {
       setSelection({ entries: [{ id: representationId }] });
-      setPending(selectedElementIds.length > 0 ? { representationId, elementIds: selectedElementIds } : null);
+      if (selectedElementIds.length > 0) {
+        setPending({ representationId, elementIds: selectedElementIds });
+      }
     } else if (selectedElementIds.length > 0) {
-      setPending(null);
       setSelection({ entries: selectedElementIds.map((id) => ({ id })) });
     }
   };

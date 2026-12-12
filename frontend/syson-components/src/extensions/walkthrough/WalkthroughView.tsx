@@ -80,8 +80,12 @@ export const WalkthroughView = forwardRef<WorkbenchViewHandle, WorkbenchViewComp
     useImperativeHandle(ref, () => ({ id, getWorkbenchViewConfiguration: () => ({}), applySelection: null }), [id]);
 
     const { addErrorMessage } = useMultiToast();
-    const { walkthrough, loading, refetch } = useWalkthrough(editingContextId);
-    const { uploadWalkthrough, deleteWalkthrough } = useWalkthroughMutations(editingContextId);
+    const { walkthrough, loading, error, refetch } = useWalkthrough(editingContextId);
+    const {
+      uploadWalkthrough,
+      deleteWalkthrough,
+      loading: mutationInFlight,
+    } = useWalkthroughMutations(editingContextId);
     const steps = walkthrough?.steps ?? [];
     const [position, setPosition] = useStepPosition(editingContextId, steps.length);
     const showStep = useShowStep();
@@ -139,12 +143,21 @@ export const WalkthroughView = forwardRef<WorkbenchViewHandle, WorkbenchViewComp
     );
 
     let contents: JSX.Element | null = null;
-    if (!walkthrough && !loading) {
+    if (error) {
+      contents = (
+        <div className={classes.empty}>
+          <Typography variant="subtitle2">The walkthrough could not be loaded.</Typography>
+          <Button variant="outlined" size="small" disabled={loading} onClick={refetch}>
+            Retry
+          </Button>
+        </div>
+      );
+    } else if (!walkthrough && !loading) {
       contents = (
         <div className={classes.empty}>
           <Typography variant="subtitle2">This project has no walkthrough.</Typography>
           {readOnly ? null : (
-            <Button variant="outlined" size="small" onClick={openFileChooser}>
+            <Button variant="outlined" size="small" disabled={mutationInFlight} onClick={openFileChooser}>
               Upload walkthrough
             </Button>
           )}
@@ -217,8 +230,11 @@ export const WalkthroughView = forwardRef<WorkbenchViewHandle, WorkbenchViewComp
             anchorEl={state.menuAnchor}
             open={state.menuAnchor !== null}
             onClose={() => setState((prevState) => ({ ...prevState, menuAnchor: null }))}>
-            <MenuItem onClick={openFileChooser}>Replace</MenuItem>
+            <MenuItem disabled={mutationInFlight} onClick={openFileChooser}>
+              Replace
+            </MenuItem>
             <MenuItem
+              disabled={mutationInFlight}
               onClick={() => setState((prevState) => ({ ...prevState, menuAnchor: null, removeDialogOpen: true }))}>
               Remove
             </MenuItem>
@@ -231,7 +247,7 @@ export const WalkthroughView = forwardRef<WorkbenchViewHandle, WorkbenchViewComp
               <Button onClick={() => setState((prevState) => ({ ...prevState, removeDialogOpen: false }))}>
                 Cancel
               </Button>
-              <Button color="error" onClick={onRemove}>
+              <Button color="error" disabled={mutationInFlight} onClick={onRemove}>
                 Remove
               </Button>
             </DialogActions>

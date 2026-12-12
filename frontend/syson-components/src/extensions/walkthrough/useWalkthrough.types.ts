@@ -27,6 +27,11 @@ export interface GQLWalkthrough {
 export interface UseWalkthroughValue {
   walkthrough: GQLWalkthrough | null;
   loading: boolean;
+  /**
+   * True when the query failed and no walkthrough data was loaded before. After a successful load, a later failed
+   * fetch keeps the loaded data and leaves this false.
+   */
+  error: boolean;
   refetch: () => void;
 }
 

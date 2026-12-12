@@ -79,7 +79,6 @@ import { PublishProjectSysMLContentsAsLibraryCommand } from '../omnibox/PublishP
 import { RotateNodeToolOverriddenContribution } from '../rotateNodeTool/RotateNodeToolOverriddenContribution';
 import { SysONDiagramPanelMenu } from '../SysONDiagramPanelMenu';
 import { WalkthroughView } from '../walkthrough/WalkthroughView';
-import { walkthroughWorkbenchConfigurationLink } from '../walkthrough/walkthroughWorkbenchConfigurationLink';
 
 const sysONExtensionRegistry: ExtensionRegistry = new ExtensionRegistry();
 
@@ -114,16 +113,9 @@ const apolloClientOptionsConfigurer: ApolloClientOptionsConfigurer = (currentOpt
     documentTransform: newDocumentTransform,
   };
 };
-const walkthroughApolloClientOptionsConfigurer: ApolloClientOptionsConfigurer = (currentOptions) => {
-  const { link } = currentOptions;
-  return {
-    ...currentOptions,
-    link: link ? walkthroughWorkbenchConfigurationLink.concat(link) : link,
-  };
-};
 sysONExtensionRegistry.putData(apolloClientOptionsConfigurersExtensionPoint, {
   identifier: `syson_${apolloClientOptionsConfigurersExtensionPoint.identifier}`,
-  data: [apolloClientOptionsConfigurer, walkthroughApolloClientOptionsConfigurer],
+  data: [apolloClientOptionsConfigurer],
 });
 
 const workbenchViewContributions: WorkbenchViewContribution[] = [

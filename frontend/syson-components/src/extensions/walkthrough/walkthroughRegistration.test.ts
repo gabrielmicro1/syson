@@ -14,28 +14,6 @@ import { workbenchViewContributionExtensionPoint } from '@eclipse-sirius/sirius-
 import { describe, expect, it } from 'vitest';
 import { sysONExtensionRegistry } from '../registry/SysONExtensionRegistry';
 import { SysONExtensionRegistryMergeStrategy } from '../SysONExtensionRegistryMergeStrategy';
-import { addWalkthroughToRightPanel } from './walkthroughWorkbenchConfigurationLink';
-
-const workbenchConfigurationResult = (rightViews: string[]) => ({
-  data: {
-    viewer: {
-      editingContext: {
-        workbenchConfiguration: {
-          mainPanel: null,
-          workbenchPanels: [
-            { id: 'left', isOpen: true, views: [{ id: 'explorer', isActive: true }] },
-            { id: 'right', isOpen: true, views: rightViews.map((id) => ({ id, isActive: id === 'details' })) },
-          ],
-        },
-      },
-    },
-  },
-});
-
-const viewIds = (result: any, side: string): string[] =>
-  result.data.viewer.editingContext.workbenchConfiguration.workbenchPanels
-    .find((panel: any) => panel.id === side)
-    .views.map((view: any) => view.id);
 
 describe('Walkthrough view registration', () => {
   it('contributes the Walkthrough view', () => {
@@ -56,18 +34,5 @@ describe('Walkthrough view registration', () => {
       'details',
       'walkthrough',
     ]);
-  });
-
-  it('adds the Walkthrough view at the end of the right panel and leaves the other views', () => {
-    const result = addWalkthroughToRightPanel(workbenchConfigurationResult(['details', 'query']));
-
-    expect(viewIds(result, 'right')).toEqual(['details', 'query', 'walkthrough']);
-    expect(viewIds(result, 'left')).toEqual(['explorer']);
-  });
-
-  it('does not add the Walkthrough view twice', () => {
-    const result = addWalkthroughToRightPanel(workbenchConfigurationResult(['details', 'walkthrough']));
-
-    expect(viewIds(result, 'right')).toEqual(['details', 'walkthrough']);
   });
 });

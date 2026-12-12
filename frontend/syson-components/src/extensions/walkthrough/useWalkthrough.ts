@@ -35,7 +35,7 @@ export const getWalkthroughQuery = gql`
 `;
 
 export const useWalkthrough = (editingContextId: string): UseWalkthroughValue => {
-  const { loading, data, error, refetch } = useQuery<GQLGetWalkthroughData, GQLGetWalkthroughVariables>(
+  const { loading, data, previousData, error, refetch } = useQuery<GQLGetWalkthroughData, GQLGetWalkthroughVariables>(
     getWalkthroughQuery,
     {
       variables: { editingContextId },
@@ -50,13 +50,16 @@ export const useWalkthrough = (editingContextId: string): UseWalkthroughValue =>
     }
   }, [error]);
 
-  const walkthrough = data?.viewer.editingContext.walkthrough ?? null;
+  const loadedData = data ?? previousData;
+  const walkthrough = loadedData?.viewer.editingContext.walkthrough ?? null;
 
   return {
     walkthrough,
     loading,
+    error: !!error && !loadedData,
     refetch: () => {
-      refetch();
+      // A failed refetch is reported by the error state and the toast above.
+      refetch().catch(() => {});
     },
   };
 };
