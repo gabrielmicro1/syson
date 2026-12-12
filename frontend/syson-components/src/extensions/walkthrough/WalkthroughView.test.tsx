@@ -15,6 +15,8 @@ import { Selection } from '@eclipse-sirius/sirius-components-core';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getWalkthroughQuery } from './useWalkthrough';
+import { takeArrangeRequest } from './walkthroughArrangeRequests';
+import { setDiagramUnarranged } from './walkthroughUnarrangedDiagrams';
 import { GQLWalkthrough } from './useWalkthrough.types';
 import { WalkthroughView } from './WalkthroughView';
 
@@ -277,5 +279,40 @@ describe('WalkthroughView', () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(screen.getByText('Step 2 of 3')).toBeTruthy();
     expect(screen.queryByText('The walkthrough could not be loaded.')).toBeNull();
+  });
+
+  it('asks to arrange the diagram each time a step opens one, and only then', async () => {
+    takeArrangeRequest('diagram-2');
+    renderView(threeSteps);
+
+    expect(await screen.findByText('Step 1 of 3')).toBeTruthy();
+    fireEvent.click(button('Show'));
+    expect(takeArrangeRequest('diagram-2')).toBe(false);
+
+    fireEvent.click(button('Next'));
+    expect(await screen.findByText('Step 2 of 3')).toBeTruthy();
+    expect(takeArrangeRequest('diagram-2')).toBe(true);
+
+    fireEvent.click(button('Show'));
+    expect(takeArrangeRequest('diagram-2')).toBe(true);
+  });
+
+  it('tells the reader to arrange the diagram of the step while it is reported as not arranged', async () => {
+    const notice = 'This diagram has not been arranged. Press "Arrange all" in the diagram toolbar.';
+    renderView(threeSteps, true);
+
+    expect(await screen.findByText('Step 1 of 3')).toBeTruthy();
+    fireEvent.click(button('Next'));
+    expect(await screen.findByText('Step 2 of 3')).toBeTruthy();
+    expect(screen.queryByText(notice)).toBeNull();
+
+    act(() => setDiagramUnarranged('diagram-2', true));
+    expect(screen.getByText(notice)).toBeTruthy();
+
+    fireEvent.click(button('Next'));
+    expect(await screen.findByText('Step 3 of 3')).toBeTruthy();
+    expect(screen.queryByText(notice)).toBeNull();
+
+    act(() => setDiagramUnarranged('diagram-2', false));
   });
 });

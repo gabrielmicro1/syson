@@ -34,6 +34,8 @@ import { useShowStep } from './useShowStep';
 import { useStepPosition } from './useStepPosition';
 import { useWalkthrough } from './useWalkthrough';
 import { useWalkthroughMutations } from './useWalkthroughMutations';
+import { requestArrange } from './walkthroughArrangeRequests';
+import { useDiagramUnarranged } from './walkthroughUnarrangedDiagrams';
 import { WalkthroughStepText } from './WalkthroughStepText';
 import { WalkthroughViewState } from './WalkthroughView.types';
 
@@ -56,6 +58,9 @@ const useWalkthroughViewStyles = makeStyles()((theme: Theme) => ({
     minWidth: 0,
   },
   notFound: {
+    color: theme.palette.warning.main,
+  },
+  notArranged: {
     color: theme.palette.warning.main,
   },
   navigation: {
@@ -89,11 +94,15 @@ export const WalkthroughView = forwardRef<WorkbenchViewHandle, WorkbenchViewComp
     const steps = walkthrough?.steps ?? [];
     const [position, setPosition] = useStepPosition(editingContextId, steps.length);
     const showStep = useShowStep();
+    const diagramNotArranged = useDiagramUnarranged(steps[position]?.representationId ?? null);
 
     const goToStep = (index: number) => {
       const step = steps[index];
       if (step) {
         setPosition(index);
+        if (step.representationId) {
+          requestArrange(step.representationId);
+        }
         showStep(step);
         refetch();
       }
@@ -201,6 +210,11 @@ export const WalkthroughView = forwardRef<WorkbenchViewHandle, WorkbenchViewComp
           {step ? (
             <>
               <WalkthroughStepText text={step.text} />
+              {diagramNotArranged ? (
+                <Typography variant="body2" className={classes.notArranged}>
+                  This diagram has not been arranged. Press "Arrange all" in the diagram toolbar.
+                </Typography>
+              ) : null}
               {step.notFound.length > 0 ? (
                 <div className={classes.notFound}>
                   <Typography variant="body2">Not found in the model:</Typography>

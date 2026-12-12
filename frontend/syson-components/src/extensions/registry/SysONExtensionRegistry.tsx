@@ -78,6 +78,7 @@ import { SysONNavigationBarMenuIcon } from '../navigationBarMenu/SysONNavigation
 import { PublishProjectSysMLContentsAsLibraryCommand } from '../omnibox/PublishProjectSysMLContentsAsLibraryCommand';
 import { RotateNodeToolOverriddenContribution } from '../rotateNodeTool/RotateNodeToolOverriddenContribution';
 import { SysONDiagramPanelMenu } from '../SysONDiagramPanelMenu';
+import { WalkthroughAutoArrange } from '../walkthrough/WalkthroughAutoArrange';
 import { WalkthroughView } from '../walkthrough/WalkthroughView';
 
 const sysONExtensionRegistry: ExtensionRegistry = new ExtensionRegistry();
@@ -134,6 +135,11 @@ sysONExtensionRegistry.putData<WorkbenchViewContribution[]>(workbenchViewContrib
 sysONExtensionRegistry.addComponent(diagramToolbarActionExtensionPoint, {
   identifier: `syson_${diagramToolbarActionExtensionPoint.identifier}_CustomToolbarEntriesMenu`,
   Component: SysONDiagramPanelMenu,
+});
+
+sysONExtensionRegistry.addComponent(diagramToolbarActionExtensionPoint, {
+  identifier: `syson_${diagramToolbarActionExtensionPoint.identifier}_WalkthroughAutoArrange`,
+  Component: WalkthroughAutoArrange,
 });
 
 sysONExtensionRegistry.addComponent(navigationBarMenuIconExtensionPoint, {
