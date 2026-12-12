@@ -811,12 +811,24 @@ public class SysMLElementSerializer extends SysmlSwitch<String> {
                     .filter(Specialization.class::isInstance)
                     .map(Specialization.class::cast)
                     .findFirst()
-                    .ifPresent(specialization -> builder.appendSpaceIfNeeded().append(this.getDeresolvableName(specialization.getGeneral(), specialization)));
+                    .ifPresent(specialization -> builder.appendSpaceIfNeeded().append(this.getInvokedTypeName(specialization)));
             this.appendArgumentList(builder, expression);
         } else {
             this.reportConsumer.accept(Status.warning("FunctionOperationExpression are not handled yet ({0})", expression.getElementId()));
         }
         return builder.toString();
+    }
+
+    /**
+     * Name of the invoked type. A standard library function (e.g. SequenceFunctions::size) keeps its qualified name:
+     * library packages are not imported implicitly, so a short name would not resolve.
+     */
+    private String getInvokedTypeName(Specialization specialization) {
+        Type general = specialization.getGeneral();
+        if (general != null && general.isIsLibraryElement() && general.getQualifiedName() != null) {
+            return general.getQualifiedName();
+        }
+        return this.getDeresolvableName(general, specialization);
     }
 
     @Override
