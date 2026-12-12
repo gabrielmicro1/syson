@@ -15,6 +15,7 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useShowStep } from './useShowStep';
 import { GQLWalkthroughStep } from './useWalkthrough.types';
+import { setDiagramArranging } from './walkthroughArrangingDiagrams';
 import { setDiagramReady } from './walkthroughReadyDiagrams';
 
 const mocks = vi.hoisted(() => ({
@@ -76,6 +77,7 @@ beforeEach(() => {
   mocks.failingViewHandle = false;
   setDiagramReady('d1', false);
   setDiagramReady('d2', false);
+  setDiagramArranging('d1', false);
 });
 
 afterEach(() => {
@@ -174,5 +176,87 @@ describe('useShowStep', () => {
 
     expect(() => act(() => result.current(step(null, ['c'])))).not.toThrow();
     expect(mocks.calls).toEqual(['setSelection:c', 'explorer:c', 'representation:c']);
+  });
+
+  it('applies the selection once more when the diagram becomes ready after the fallback', () => {
+    vi.useFakeTimers();
+    mocks.displayedRepresentationId = 'd1';
+    const { result } = renderHook(() => useShowStep());
+
+    act(() => result.current(step('d1', ['a'])));
+    act(() => {
+      vi.advanceTimersByTime(5100);
+    });
+    expect(mocks.calls).toEqual(['setSelection:d1', 'setSelection:a', 'explorer:a', 'representation:a']);
+
+    // The arranged nodes replace the nodes selected by the fallback; the diagram then reports itself ready.
+    act(() => setDiagramReady('d1', true));
+    expect(mocks.calls).toEqual([
+      'setSelection:d1',
+      'setSelection:a',
+      'explorer:a',
+      'representation:a',
+      'setSelection:a',
+      'explorer:a',
+      'representation:a',
+    ]);
+
+    act(() => setDiagramReady('d1', false));
+    act(() => setDiagramReady('d1', true));
+    act(() => {
+      vi.advanceTimersByTime(60000);
+    });
+    expect(mocks.calls).toHaveLength(7);
+  });
+
+  it('does not apply the late selection once the reader has left the step', () => {
+    vi.useFakeTimers();
+    mocks.displayedRepresentationId = 'd1';
+    const { result } = renderHook(() => useShowStep());
+
+    act(() => result.current(step('d1', ['a'])));
+    act(() => {
+      vi.advanceTimersByTime(5100);
+    });
+    act(() => result.current(step(null, [])));
+    act(() => setDiagramReady('d1', true));
+
+    expect(mocks.calls).toEqual(['setSelection:d1', 'setSelection:a', 'explorer:a', 'representation:a']);
+  });
+
+  it('waits up to 30 s instead of 5 s while the diagram of the step is being arranged', () => {
+    vi.useFakeTimers();
+    mocks.displayedRepresentationId = 'd1';
+    const { result } = renderHook(() => useShowStep());
+
+    act(() => result.current(step('d1', ['a'])));
+    act(() => setDiagramArranging('d1', true));
+    act(() => {
+      vi.advanceTimersByTime(29000);
+    });
+    expect(mocks.calls).toEqual(['setSelection:d1']);
+
+    act(() => {
+      vi.advanceTimersByTime(1100);
+    });
+    expect(mocks.calls).toEqual(['setSelection:d1', 'setSelection:a', 'explorer:a', 'representation:a']);
+  });
+
+  it('selects as soon as the diagram that was being arranged is ready', () => {
+    vi.useFakeTimers();
+    mocks.displayedRepresentationId = 'd1';
+    const { result } = renderHook(() => useShowStep());
+
+    act(() => result.current(step('d1', ['a'])));
+    act(() => setDiagramArranging('d1', true));
+    act(() => {
+      vi.advanceTimersByTime(12000);
+    });
+    act(() => {
+      setDiagramArranging('d1', false);
+      setDiagramReady('d1', true);
+    });
+
+    expect(mocks.calls).toEqual(['setSelection:d1', 'setSelection:a', 'explorer:a', 'representation:a']);
   });
 });

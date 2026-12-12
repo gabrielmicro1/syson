@@ -20,6 +20,7 @@ import {
 import { ReactFlowState, useNodesInitialized, useStore, useStoreApi } from '@xyflow/react';
 import { useContext, useEffect, useRef } from 'react';
 import { takeArrangeRequest } from './walkthroughArrangeRequests';
+import { setDiagramArranging } from './walkthroughArrangingDiagrams';
 import { setDiagramReady } from './walkthroughReadyDiagrams';
 import { setDiagramUnarranged } from './walkthroughUnarrangedDiagrams';
 
@@ -117,7 +118,8 @@ const whenArrangedAndSettled = (store: StoreApi, onSettled: () => void): (() => 
  *
  * It is contributed to the diagram toolbar so that it runs inside the diagram, where React Flow and "Arrange all"
  * are available; it renders nothing. It reports the diagram as ready once its nodes are drawn and, when it arranges
- * the diagram, arranged, so that the walkthrough selects the step's elements on their final positions. On a
+ * the diagram, arranged, so that the walkthrough selects the step's elements on their final positions; until then it
+ * reports the diagram as being arranged, so that the walkthrough waits longer for it. On a
  * read-only project it never arranges and reports a never laid out diagram as not arranged instead, so that the
  * walkthrough panel can say so.
  */
@@ -137,6 +139,7 @@ export const WalkthroughAutoArrange = ({ diagramId }: DiagramToolbarActionProps)
     if (firstLook.current === null && neverLaidOut !== null) {
       const requested = takeArrangeRequest(diagramId);
       firstLook.current = { arrange: neverLaidOut && requested && !readOnly && layoutConfiguration !== null };
+      setDiagramArranging(diagramId, firstLook.current.arrange);
     }
     if (readOnly) {
       setDiagramUnarranged(diagramId, neverLaidOut === true);
@@ -151,7 +154,10 @@ export const WalkthroughAutoArrange = ({ diagramId }: DiagramToolbarActionProps)
       setDiagramReady(diagramId, true);
     } else if (!arrangeStarted.current && neverLaidOut === false && layoutConfiguration) {
       arrangeStarted.current = true;
-      const markReady = () => setDiagramReady(diagramId, true);
+      const markReady = () => {
+        setDiagramArranging(diagramId, false);
+        setDiagramReady(diagramId, true);
+      };
       stopWaiting.current = whenArrangedAndSettled(store, markReady);
       arrangeAll(layoutConfiguration.layoutOptions).catch(() => {
         stopWaiting.current?.();
@@ -163,6 +169,7 @@ export const WalkthroughAutoArrange = ({ diagramId }: DiagramToolbarActionProps)
   useEffect(
     () => () => {
       stopWaiting.current?.();
+      setDiagramArranging(diagramId, false);
       setDiagramReady(diagramId, false);
     },
     [diagramId]

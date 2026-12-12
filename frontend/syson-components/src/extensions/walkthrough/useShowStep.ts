@@ -13,17 +13,25 @@
 import { Selection, useSelection, useWorkbench } from '@eclipse-sirius/sirius-components-core';
 import { useEffect, useState } from 'react';
 import { GQLWalkthroughStep } from './useWalkthrough.types';
+import { useDiagramArranging } from './walkthroughArrangingDiagrams';
 import { useDiagramReady } from './walkthroughReadyDiagrams';
 
 interface PendingElementSelection {
   representationId: string;
   elementIds: string[];
+  fallbackApplied: boolean;
 }
 
 /**
  * How long to wait for the step's diagram to be displayed and ready before selecting the elements anyway.
  */
 const DIAGRAM_READY_TIMEOUT_MS = 5000;
+
+/**
+ * The same wait while WalkthroughAutoArrange is arranging the step's diagram, which takes a while for a big diagram
+ * on a loaded machine.
+ */
+const DIAGRAM_ARRANGE_TIMEOUT_MS = 30000;
 
 /**
  * Applies a selection to one view or representation; a failure in one of them must not stop the others or break the
@@ -50,6 +58,11 @@ const applyQuietly = (applySelection: ((selection: Selection) => void) | null | 
  * Setting the selection only drives the Details view. The Explorer and the diagram select and reveal elements only
  * when the selection is applied to their handles, as the workbench does for a selection that comes from outside
  * (the URL or the omnibox): every view handle of every side panel, then the displayed representation.
+ *
+ * The fallback is not the last word: if it selected the elements before the diagram was ready, the arranged nodes
+ * that arrive later replace the selected ones (observed on partsTreeView on a loaded machine), so the selection is
+ * applied once more when the diagram reports itself ready, as long as the step is still the one being shown. A
+ * step's selection is therefore applied at most twice.
  */
 export const useShowStep = (): ((step: GQLWalkthroughStep) => void) => {
   const { setSelection } = useSelection();
@@ -57,6 +70,7 @@ export const useShowStep = (): ((step: GQLWalkthroughStep) => void) => {
     useWorkbench();
   const [pending, setPending] = useState<PendingElementSelection | null>(null);
   const pendingDiagramReady = useDiagramReady(pending?.representationId ?? null);
+  const pendingDiagramArranging = useDiagramArranging(pending?.representationId ?? null);
 
   const displayedRepresentationId = displayedRepresentationMetadata?.id ?? null;
 
@@ -80,17 +94,24 @@ export const useShowStep = (): ((step: GQLWalkthroughStep) => void) => {
     if (!pending) {
       return undefined;
     }
-    const selectPendingElements = () => {
+    if (displayedRepresentationId === pending.representationId && pendingDiagramReady) {
       selectElements(pending.elementIds, pending.representationId);
       setPending(null);
-    };
-    if (displayedRepresentationId === pending.representationId && pendingDiagramReady) {
-      selectPendingElements();
       return undefined;
     }
-    const timeout = setTimeout(selectPendingElements, DIAGRAM_READY_TIMEOUT_MS);
+    if (pending.fallbackApplied) {
+      return undefined;
+    }
+    const selectElementsAnyway = () => {
+      selectElements(pending.elementIds, pending.representationId);
+      setPending({ ...pending, fallbackApplied: true });
+    };
+    const timeout = setTimeout(
+      selectElementsAnyway,
+      pendingDiagramArranging ? DIAGRAM_ARRANGE_TIMEOUT_MS : DIAGRAM_READY_TIMEOUT_MS
+    );
     return () => clearTimeout(timeout);
-  }, [pending, displayedRepresentationId, pendingDiagramReady]);
+  }, [pending, displayedRepresentationId, pendingDiagramReady, pendingDiagramArranging]);
 
   return (step: GQLWalkthroughStep) => {
     const { representationId, selectedElementIds } = step;
@@ -99,7 +120,7 @@ export const useShowStep = (): ((step: GQLWalkthroughStep) => void) => {
     if (representationId) {
       setSelection({ entries: [{ id: representationId }] });
       if (selectedElementIds.length > 0) {
-        setPending({ representationId, elementIds: selectedElementIds });
+        setPending({ representationId, elementIds: selectedElementIds, fallbackApplied: false });
       }
     } else if (selectedElementIds.length > 0) {
       selectElements(selectedElementIds, null);
