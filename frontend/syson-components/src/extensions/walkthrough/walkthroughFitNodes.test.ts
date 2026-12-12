@@ -11,7 +11,14 @@
  *     micro1 - initial API and implementation
  *******************************************************************************/
 import { describe, expect, it } from 'vitest';
-import { FIT_MAX_ZOOM, FIT_MIN_ZOOM, FIT_PADDING, nodeIdsToFit } from './walkthroughFitNodes';
+import {
+  FIT_LOWER_MIN_ZOOM,
+  FIT_MAX_ZOOM,
+  FIT_MIN_ZOOM,
+  FIT_PADDING,
+  fitMinZoom,
+  nodeIdsToFit,
+} from './walkthroughFitNodes';
 
 const node = (id: string, targetObjectId: string, hidden: boolean = false) => ({
   id,
@@ -60,6 +67,37 @@ describe('nodeIdsToFit', () => {
     expect(FIT_MAX_ZOOM).toBe(1);
     expect(FIT_MIN_ZOOM).toBeGreaterThanOrEqual(0.3);
     expect(FIT_MIN_ZOOM).toBeLessThan(FIT_MAX_ZOOM);
+    expect(FIT_PADDING).toBeCloseTo(0.2);
+  });
+});
+
+describe('fitMinZoom', () => {
+  const viewport = { width: 1200, height: 900 };
+
+  it('keeps the normal floor when the box fits at it', () => {
+    expect(FIT_MIN_ZOOM).toBe(0.4);
+    expect(fitMinZoom({ width: 1000, height: 800 }, viewport)).toBe(FIT_MIN_ZOOM);
+    expect(fitMinZoom({ width: 2000, height: 1500 }, viewport)).toBe(FIT_MIN_ZOOM);
+  });
+
+  it('lowers the floor when the box does not fit at the normal floor', () => {
+    expect(FIT_LOWER_MIN_ZOOM).toBe(0.2);
+    // 4000 px wide needs 1200 / 1.2 / 4000 = 0.25 to fit.
+    expect(fitMinZoom({ width: 4000, height: 1000 }, viewport)).toBe(FIT_LOWER_MIN_ZOOM);
+  });
+
+  it('keeps the lower floor when the box does not fit even at it', () => {
+    // 6000 px high needs 900 / 1.2 / 6000 = 0.125 to fit.
+    expect(fitMinZoom({ width: 1000, height: 6000 }, viewport)).toBe(FIT_LOWER_MIN_ZOOM);
+  });
+
+  it('keeps the normal floor for an empty box or an unmeasured viewport', () => {
+    expect(fitMinZoom({ width: 0, height: 0 }, viewport)).toBe(FIT_MIN_ZOOM);
+    expect(fitMinZoom({ width: 4000, height: 1000 }, { width: 0, height: 0 })).toBe(FIT_MIN_ZOOM);
+  });
+
+  it('still never zooms in past 100%', () => {
+    expect(FIT_MAX_ZOOM).toBe(1);
     expect(FIT_PADDING).toBeCloseTo(0.2);
   });
 });

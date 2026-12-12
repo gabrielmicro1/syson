@@ -22,10 +22,16 @@ export const FIT_PADDING = 0.2;
 export const FIT_DURATION_MS = 300;
 
 /**
- * The fit never zooms out further than this, so that the step's elements stay readable, even if they then do not
- * all fit in the viewport.
+ * The fit does not zoom out further than this when the box to fit is in view at it, so that labels stay readable.
  */
 export const FIT_MIN_ZOOM = 0.4;
+
+/**
+ * The floor used instead when the box is not in view at FIT_MIN_ZOOM: seeing which elements are highlighted matters
+ * more than reading their labels. If the box is not in view even at this zoom, the fit stays at it and centres the
+ * box.
+ */
+export const FIT_LOWER_MIN_ZOOM = 0.2;
 
 /**
  * The fit never zooms in past 100%.
@@ -64,4 +70,22 @@ export const nodeIdsToFit = (nodes: FitNode[], edges: FitEdge[], elementIds: str
       [edge.source, edge.target].filter((id) => visibleNodeIds.has(id)).forEach((id) => result.add(id));
     });
   return [...result];
+};
+
+interface Size {
+  width: number;
+  height: number;
+}
+
+/**
+ * The minimum zoom to give React Flow's fitView for a box of this size in a viewport of this size: FIT_MIN_ZOOM when
+ * the box, with the padding, is in view at that zoom, FIT_LOWER_MIN_ZOOM otherwise. React Flow takes the padding
+ * as a fraction of the viewport (the usable size is the viewport size divided by 1 + padding).
+ */
+export const fitMinZoom = (box: Size, viewport: Size, padding: number = FIT_PADDING): number => {
+  if (box.width <= 0 || box.height <= 0 || viewport.width <= 0 || viewport.height <= 0) {
+    return FIT_MIN_ZOOM;
+  }
+  const zoomToFit = Math.min(viewport.width / (1 + padding) / box.width, viewport.height / (1 + padding) / box.height);
+  return zoomToFit >= FIT_MIN_ZOOM ? FIT_MIN_ZOOM : FIT_LOWER_MIN_ZOOM;
 };
