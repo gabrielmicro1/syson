@@ -20,6 +20,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 
@@ -367,14 +368,16 @@ public class WalkthroughResolutionServiceTests extends AbstractIntegrationTests 
                 .list();
     }
 
-    @SuppressWarnings("unchecked")
     private <T> T inEditingContext(Function<IEMFEditingContext, T> function) {
-        BiFunction<IEditingContext, IInput, IPayload> editingContextFunction = (editingContext, input) ->
-                new ExecuteEditingContextFunctionSuccessPayload(input.id(), function.apply((IEMFEditingContext) editingContext));
+        AtomicReference<T> result = new AtomicReference<>();
+        BiFunction<IEditingContext, IInput, IPayload> editingContextFunction = (editingContext, input) -> {
+            result.set(function.apply((IEMFEditingContext) editingContext));
+            return new ExecuteEditingContextFunctionSuccessPayload(input.id(), result.get());
+        };
         IPayload payload = this.executeEditingContextFunctionRunner
                 .execute(new ExecuteEditingContextFunctionInput(UUID.randomUUID(), EDITING_CONTEXT_ID, editingContextFunction))
                 .block(Duration.ofSeconds(30));
         assertThat(payload).isInstanceOf(ExecuteEditingContextFunctionSuccessPayload.class);
-        return (T) ((ExecuteEditingContextFunctionSuccessPayload) payload).result();
+        return result.get();
     }
 }

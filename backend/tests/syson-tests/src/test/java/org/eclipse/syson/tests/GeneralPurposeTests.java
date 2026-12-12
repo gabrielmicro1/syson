@@ -108,7 +108,7 @@ public class GeneralPurposeTests {
             Pattern.compile(Pattern.quote(" * SPDX-License-Identifier: EPL-2.0")),
             Pattern.compile(Pattern.quote(" *")),
             Pattern.compile(Pattern.quote(" * Contributors:")),
-            Pattern.compile(Pattern.quote(" *     Obeo - initial API and implementation")),
+            Pattern.compile(Pattern.quote(" *     ") + "(Obeo|micro1)" + Pattern.quote(" - initial API and implementation")),
             Pattern.compile(Pattern.quote(" *******************************************************************************/")));
 
     private static final List<String> GENERATED_MODULE_PATHS = List.of(
