@@ -42,6 +42,12 @@ import org.springframework.stereotype.Service;
  * the whole model. A name that matches nothing, or more than one element at any segment, is not found.
  * </p>
  *
+ * <p>
+ * When a type inherits two different members with the same name, SysON's membership computation keeps the first, so
+ * such a name resolves to that member instead of being reported as not found. Names reachable only through a
+ * {@code public import} do not resolve.
+ * </p>
+ *
  * @author micro1
  */
 @Service

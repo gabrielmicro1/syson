@@ -166,6 +166,18 @@ public class WalkthroughResolutionServiceTests extends AbstractIntegrationTests 
         assertThat(step.notFound()).containsExactly(MISSING);
     }
 
+    @DisplayName("GIVEN a step naming the same missing name as its view and twice in its selection, WHEN it is resolved, THEN the name is not found once")
+    @GivenSysONServer({ NewObjectAsTextProjectData.SCRIPT_PATH })
+    @Test
+    public void testResolveListsEachMissingNameOnce() {
+        this.insertModel();
+
+        ResolvedWalkthroughStep step = this.resolveSingleStep(MISSING, List.of(MISSING, PART_A, PART_B + "x", MISSING, PART_B + "x"));
+
+        assertThat(step.selectedElementIds()).containsExactly(this.idOf(PART_A));
+        assertThat(step.notFound()).containsExactly(MISSING, PART_B + "x");
+    }
+
     @DisplayName("GIVEN a step whose view names a part usage, WHEN it is resolved, THEN it has no diagram and the view name is not found")
     @GivenSysONServer({ NewObjectAsTextProjectData.SCRIPT_PATH })
     @Test

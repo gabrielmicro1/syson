@@ -17,6 +17,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 
 import org.eclipse.sirius.components.annotations.spring.graphql.QueryDataFetcher;
+import org.eclipse.sirius.components.core.api.IPayload;
 import org.eclipse.sirius.components.graphql.api.IDataFetcherWithFieldCoordinates;
 import org.eclipse.sirius.components.graphql.api.IEditingContextDispatcher;
 import org.eclipse.syson.application.walkthrough.dto.GetWalkthroughInput;
@@ -24,10 +25,12 @@ import org.eclipse.syson.application.walkthrough.dto.GetWalkthroughPayload;
 import org.eclipse.syson.application.walkthrough.dto.ResolvedWalkthrough;
 
 import graphql.schema.DataFetchingEnvironment;
+import reactor.core.publisher.Mono;
 
 /**
  * The data fetcher of the {@code walkthrough} field of {@code EditingContext}. Resolves to null when the project has
- * no walkthrough.
+ * no walkthrough, and fails, so that the response carries a GraphQL error for the field, when the walkthrough could not
+ * be read (any payload other than {@link GetWalkthroughPayload}).
  *
  * @author micro1
  */
@@ -46,9 +49,15 @@ public class EditingContextWalkthroughDataFetcher implements IDataFetcherWithFie
 
         GetWalkthroughInput input = new GetWalkthroughInput(UUID.randomUUID(), editingContextId);
         return this.editingContextDispatcher.dispatchQuery(input.editingContextId(), input)
-                .filter(GetWalkthroughPayload.class::isInstance)
-                .map(GetWalkthroughPayload.class::cast)
-                .mapNotNull(GetWalkthroughPayload::walkthrough)
+                .flatMap(this::toWalkthrough)
                 .toFuture();
+    }
+
+    private Mono<ResolvedWalkthrough> toWalkthrough(IPayload payload) {
+        Mono<ResolvedWalkthrough> walkthrough = Mono.error(new IllegalStateException("The walkthrough could not be read."));
+        if (payload instanceof GetWalkthroughPayload getWalkthroughPayload) {
+            walkthrough = Mono.justOrEmpty(getWalkthroughPayload.walkthrough());
+        }
+        return walkthrough;
     }
 }

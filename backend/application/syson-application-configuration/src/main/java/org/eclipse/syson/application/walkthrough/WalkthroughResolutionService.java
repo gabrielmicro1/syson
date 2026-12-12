@@ -114,7 +114,9 @@ public class WalkthroughResolutionService {
     }
 
     private ResolvedWalkthroughStep resolveStep(IEMFEditingContext editingContext, WalkthroughStepDocument step) {
-        List<String> notFound = new ArrayList<>();
+        // A name missing more than once in a step (as the view and in the selection, or twice in the selection) is
+        // listed once, in first-occurrence order.
+        Set<String> notFound = new LinkedHashSet<>();
         String representationId = null;
         if (step.view() != null) {
             Optional<ViewUsage> viewUsage = this.findViewUsage(editingContext, step.view())

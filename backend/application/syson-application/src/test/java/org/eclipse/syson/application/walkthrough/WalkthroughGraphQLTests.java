@@ -301,13 +301,20 @@ public class WalkthroughGraphQLTests extends AbstractIntegrationTests {
         assertThat(deleteTypename).isEqualTo(ErrorPayload.class.getSimpleName());
     }
 
-    @DisplayName("GIVEN stored walkthrough text that does not parse, WHEN the walkthrough is queried, THEN it is null")
+    @DisplayName("GIVEN stored walkthrough text that does not parse, WHEN the walkthrough is queried, THEN the response carries an error and no walkthrough")
     @GivenSysONServer({ NewObjectAsTextProjectData.SCRIPT_PATH })
     @Test
     public void testQueryWithUnparseableStoredText() {
         this.walkthroughRepository.save(UUID.fromString(EDITING_CONTEXT_ID), "not json");
 
-        assertThat(this.queryWalkthrough()).isNull();
+        var result = this.walkthroughQueryRunner.run(Map.of("editingContextId", EDITING_CONTEXT_ID));
+        Map<String, Object> response = JsonPath.read(result.data(), "$");
+        List<Map<String, Object>> errors = JsonPath.read(response, "$.errors");
+        assertThat(errors).isNotEmpty();
+        List<String> errorPath = JsonPath.read(errors.get(0), "$.path");
+        assertThat(errorPath).containsExactly("viewer", "editingContext", "walkthrough");
+        Object walkthrough = JsonPath.read(response, "$.data.viewer.editingContext.walkthrough");
+        assertThat(walkthrough).isNull();
     }
 
     private void insertModel() {

@@ -158,23 +158,45 @@ public class WalkthroughHandlerFailureTests {
         order.verify(this.walkthroughRepository).save(UUID.fromString(EDITING_CONTEXT_ID), CONTENT);
     }
 
-    @DisplayName("GIVEN the repository throws, WHEN the walkthrough is read, THEN a payload with no walkthrough is answered")
+    @DisplayName("GIVEN the repository throws, WHEN the walkthrough is read, THEN an error is answered")
     @Test
     public void testReadWhenRepositoryThrows() {
         when(this.walkthroughRepository.findContent(any())).thenThrow(new IllegalStateException(SECRET));
 
         Result result = this.run(this.getHandler, new GetWalkthroughInput(UUID.randomUUID(), EDITING_CONTEXT_ID));
 
-        assertThat(result.payload()).isInstanceOf(GetWalkthroughPayload.class);
-        assertThat(((GetWalkthroughPayload) result.payload()).walkthrough()).isNull();
+        this.assertReadError(result.payload());
         assertThat(result.changeDescriptions()).isEmpty();
     }
 
-    @DisplayName("GIVEN resolution throws, WHEN the walkthrough is read, THEN a payload with no walkthrough is answered")
+    @DisplayName("GIVEN resolution throws, WHEN the walkthrough is read, THEN an error is answered")
     @Test
     public void testReadWhenResolutionThrows() {
         when(this.walkthroughRepository.findContent(any())).thenReturn(Optional.of(CONTENT));
         when(this.walkthroughResolutionService.resolve(any(), any())).thenThrow(new IllegalStateException(SECRET));
+
+        Result result = this.run(this.getHandler, new GetWalkthroughInput(UUID.randomUUID(), EDITING_CONTEXT_ID));
+
+        this.assertReadError(result.payload());
+        assertThat(result.changeDescriptions()).isEmpty();
+    }
+
+    @DisplayName("GIVEN stored text that no longer parses, WHEN the walkthrough is read, THEN an error is answered and nothing is resolved")
+    @Test
+    public void testReadWhenStoredTextDoesNotParse() {
+        when(this.walkthroughRepository.findContent(any())).thenReturn(Optional.of("not json"));
+
+        Result result = this.run(this.getHandler, new GetWalkthroughInput(UUID.randomUUID(), EDITING_CONTEXT_ID));
+
+        this.assertReadError(result.payload());
+        verify(this.walkthroughResolutionService, never()).resolve(any(), any());
+        assertThat(result.changeDescriptions()).isEmpty();
+    }
+
+    @DisplayName("GIVEN nothing stored, WHEN the walkthrough is read, THEN a payload with no walkthrough is answered")
+    @Test
+    public void testReadWhenNothingStored() {
+        when(this.walkthroughRepository.findContent(any())).thenReturn(Optional.empty());
 
         Result result = this.run(this.getHandler, new GetWalkthroughInput(UUID.randomUUID(), EDITING_CONTEXT_ID));
 
@@ -204,6 +226,12 @@ public class WalkthroughHandlerFailureTests {
         assertThat(payload).isInstanceOf(ErrorPayload.class);
         assertThat(((ErrorPayload) payload).messages()).extracting(Message::body, Message::level)
                 .containsExactly(tuple("The walkthrough could not be uploaded.", MessageLevel.ERROR));
+    }
+
+    private void assertReadError(IPayload payload) {
+        assertThat(payload).isInstanceOf(ErrorPayload.class);
+        assertThat(((ErrorPayload) payload).messages()).extracting(Message::body, Message::level)
+                .containsExactly(tuple("The walkthrough could not be read.", MessageLevel.ERROR));
     }
 
     /**
