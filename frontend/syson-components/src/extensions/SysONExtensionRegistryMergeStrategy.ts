@@ -11,7 +11,11 @@
  *     Obeo - initial API and implementation
  *******************************************************************************/
 
-import { DataExtension, ExtensionRegistryMergeStrategy } from '@eclipse-sirius/sirius-components-core';
+import {
+  DataExtension,
+  ExtensionRegistryMergeStrategy,
+  workbenchViewContributionExtensionPoint,
+} from '@eclipse-sirius/sirius-components-core';
 import { widgetContributionExtensionPoint } from '@eclipse-sirius/sirius-components-forms';
 import { omniboxCommandOverrideContributionExtensionPoint } from '@eclipse-sirius/sirius-components-omnibox';
 import {
@@ -50,6 +54,9 @@ export class SysONExtensionRegistryMergeStrategy
     }
     if (identifier === paletteToolExtensionPoint.identifier) {
       return this.mergePaletteContributions(existingValues, newValues);
+    }
+    if (identifier === workbenchViewContributionExtensionPoint.identifier) {
+      return this.mergeWorkbenchViewContributions(existingValues, newValues);
     }
     return newValues;
   }
@@ -110,6 +117,16 @@ export class SysONExtensionRegistryMergeStrategy
   ): DataExtension<any> {
     return {
       identifier: `syson_${paletteToolExtensionPoint.identifier}`,
+      data: [...existingContributions.data, ...newContributions.data],
+    };
+  }
+
+  private mergeWorkbenchViewContributions(
+    existingContributions: DataExtension<any>,
+    newContributions: DataExtension<any>
+  ): DataExtension<any> {
+    return {
+      identifier: `syson_${workbenchViewContributionExtensionPoint.identifier}`,
       data: [...existingContributions.data, ...newContributions.data],
     };
   }

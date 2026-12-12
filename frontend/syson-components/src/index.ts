@@ -46,6 +46,7 @@ export { useInsertTextualSysMLv2 } from './extensions/useInsertTextualSysMLv2';
 export { useShowDiagramsIcons } from './extensions/useShowDiagramsIcons';
 export { useShowDiagramsInheritedMembers } from './extensions/useShowDiagramsInheritedMembers';
 export { useShowDiagramsInheritedMembersFromStandardLibraries } from './extensions/useShowDiagramsInheritedMembersFromStandardLibraries';
+export { WalkthroughView } from './extensions/walkthrough/WalkthroughView';
 export { SysMLImportedPackageNode } from './nodes/imported_package/SysMLImportedPackageNode';
 export { SysMLImportedPackageNodeConverter } from './nodes/imported_package/SysMLImportedPackageNodeConverter';
 export { SysMLImportedPackageNodeLayoutHandler } from './nodes/imported_package/SysMLImportedPackageNodeLayoutHandler';

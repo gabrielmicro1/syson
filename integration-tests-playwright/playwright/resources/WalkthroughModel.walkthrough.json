@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "title": "Walkthrough end-to-end test",
+  "steps": [
+    {
+      "title": "The package",
+      "text": "The package `WalkthroughModel` holds two parts and one view.",
+      "select": ["WalkthroughModel"]
+    },
+    {
+      "title": "The overview",
+      "text": "The view `overview` shows both parts; this step selects the **gearbox**.",
+      "view": "WalkthroughModel::overview",
+      "select": ["WalkthroughModel::gearbox"]
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Copyright (c) 2026 micro1. Licensed under the Eclipse Public License v2.0 (SPDX-License-Identifier: EPL-2.0). -->
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.9.xsd">
+    <changeSet id="2026-12-12-create-syson-walkthrough" author="micro1">
+        <createTable tableName="syson_walkthrough">
+            <column name="editing_context_id" type="uuid">
+                <constraints primaryKey="true" nullable="false" foreignKeyName="fk_syson_walkthrough_semantic_data_id" references="semantic_data(id)" deleteCascade="true" />
+            </column>
+            <column name="content" type="text">
+                <constraints nullable="false" />
+            </column>
+            <column name="last_modified_on" type="timestamp with time zone">
+                <constraints nullable="false" />
+            </column>
+        </createTable>
+    </changeSet>
+</databaseChangeLog>
