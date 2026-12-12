@@ -63,13 +63,15 @@ export const useWalkthrough = (editingContextId: string): UseWalkthroughValue =>
     loading,
     error: !!error && !loadedData,
     refetch: () =>
-      refetch().then(
-        (result): WalkthroughRefetchResult => ({
-          fetched: true,
-          walkthrough: result.data?.viewer.editingContext.walkthrough ?? null,
-        }),
+      refetch()
+        .then(
+          // Apollo resolves a refetch superseded by a newer one with undefined: nothing was fetched for it.
+          (result): WalkthroughRefetchResult =>
+            result
+              ? { fetched: true, walkthrough: result.data?.viewer.editingContext.walkthrough ?? null }
+              : { fetched: false }
+        )
         // A failed refetch is reported by the error state and the toast above.
-        (): WalkthroughRefetchResult => ({ fetched: false })
-      ),
+        .catch((): WalkthroughRefetchResult => ({ fetched: false })),
   };
 };

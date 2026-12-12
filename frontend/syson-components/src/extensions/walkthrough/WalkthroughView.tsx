@@ -109,6 +109,18 @@ export const WalkthroughView = forwardRef<WorkbenchViewHandle, WorkbenchViewComp
     );
 
     /**
+     * Cancels the step being shown, if any: a refetch still pending for it is ignored when it resolves, and its
+     * arrange, selection and fit requests are dropped. Returns the number of the new step request.
+     */
+    const cancelPendingStep = (): number => {
+      const stepRequest = lastStepRequest.current + 1;
+      lastStepRequest.current = stepRequest;
+      clearArrangeRequests();
+      cancelStep();
+      return stepRequest;
+    };
+
+    /**
      * Shows the step text at once, then applies the step's view and selection from the walkthrough as refetched, so
      * that a change of the model since the last fetch is taken into account; with the data in hand if the refetch
      * fails. A newer step request cancels an older one that is still waiting for its refetch.
@@ -119,10 +131,7 @@ export const WalkthroughView = forwardRef<WorkbenchViewHandle, WorkbenchViewComp
         return;
       }
       setPosition(index);
-      const stepRequest = lastStepRequest.current + 1;
-      lastStepRequest.current = stepRequest;
-      clearArrangeRequests();
-      cancelStep();
+      const stepRequest = cancelPendingStep();
       refetch().then((result) => {
         if (stepRequest !== lastStepRequest.current) {
           return;
@@ -148,6 +157,8 @@ export const WalkthroughView = forwardRef<WorkbenchViewHandle, WorkbenchViewComp
       if (!file) {
         return;
       }
+      // A step of the walkthrough being replaced must not be applied once the new one has arrived.
+      cancelPendingStep();
       let content: string;
       try {
         content = await file.text();
@@ -163,6 +174,7 @@ export const WalkthroughView = forwardRef<WorkbenchViewHandle, WorkbenchViewComp
 
     const onRemove = async () => {
       setState((prevState) => ({ ...prevState, removeDialogOpen: false }));
+      cancelPendingStep();
       if (await deleteWalkthrough()) {
         setPosition(0);
         refetch();
@@ -205,10 +217,13 @@ export const WalkthroughView = forwardRef<WorkbenchViewHandle, WorkbenchViewComp
       const step = steps[position] ?? null;
       contents = (
         <>
+          <Typography variant="subtitle1">{walkthrough.title}</Typography>
           <div className={classes.header}>
-            <Typography variant="subtitle2" noWrap>
-              {steps.length > 0 ? `Step ${position + 1} of ${steps.length}` : walkthrough.title}
-            </Typography>
+            {steps.length > 0 ? (
+              <Typography variant="subtitle2" noWrap>
+                {`Step ${position + 1} of ${steps.length}`}
+              </Typography>
+            ) : null}
             {steps.length > 0 ? (
               <Select
                 className={classes.stepSelect}
@@ -248,8 +263,8 @@ export const WalkthroughView = forwardRef<WorkbenchViewHandle, WorkbenchViewComp
                 <div className={classes.notFound}>
                   <Typography variant="body2">Not found in the model:</Typography>
                   <ul>
-                    {step.notFound.map((name) => (
-                      <li key={name}>
+                    {step.notFound.map((name, index) => (
+                      <li key={`${index}-${name}`}>
                         <Typography variant="body2">{name}</Typography>
                       </li>
                     ))}

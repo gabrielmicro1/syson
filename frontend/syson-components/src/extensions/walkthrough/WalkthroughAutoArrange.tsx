@@ -19,6 +19,7 @@ import {
 } from '@eclipse-sirius/sirius-components-diagrams';
 import { ReactFlowState, useNodesInitialized, useStore, useStoreApi } from '@xyflow/react';
 import { useContext, useEffect, useRef } from 'react';
+import { createArrangeReadiness } from './walkthroughArrangeReadiness';
 import { takeArrangeRequest } from './walkthroughArrangeRequests';
 import { setDiagramArranging } from './walkthroughArrangingDiagrams';
 import { setDiagramReady } from './walkthroughReadyDiagrams';
@@ -44,7 +45,8 @@ import { setDiagramUnarranged } from './walkthroughUnarrangedDiagrams';
  * Arranging the first, all-new state was tried and left the nodes of partsTreeView in a row.
  *
  * The diagram is reported ready only once the arranged nodes are in the React Flow store and the viewport has
- * settled, not when arrangeAll resolves. arrangeAll hands its nodes to React Flow's setNodes, which queues them until
+ * settled, not when arrangeAll resolves (but at the latest ARRANGED_DEADLINE_MS after it resolves, for an arrange that
+ * moves no node or whose follow-up diagram event never arrives). arrangeAll hands its nodes to React Flow's setNodes, which queues them until
  * the next render, so a selection applied as soon as it resolves is replaced by the arranged (unselected) nodes; this
  * was observed on fanRoomView, where selectElements ran 3 ms after arrangeAll resolved and no node stayed selected.
  * arrangeAll also starts an animated fit of the whole diagram; the diagram's reveal of the selection keeps the
@@ -158,11 +160,18 @@ export const WalkthroughAutoArrange = ({ diagramId }: DiagramToolbarActionProps)
         setDiagramArranging(diagramId, false);
         setDiagramReady(diagramId, true);
       };
-      stopWaiting.current = whenArrangedAndSettled(store, markReady);
-      arrangeAll(layoutConfiguration.layoutOptions).catch(() => {
-        stopWaiting.current?.();
+      // Ready at most once: when the arranged nodes have arrived and the viewport has settled, or at the latest
+      // ARRANGED_DEADLINE_MS after arrangeAll has resolved, or at once if it fails.
+      const readiness = createArrangeReadiness(() => {
+        stopSettledWait();
         markReady();
       });
+      const stopSettledWait = whenArrangedAndSettled(store, readiness.ready);
+      stopWaiting.current = () => {
+        readiness.cancel();
+        stopSettledWait();
+      };
+      arrangeAll(layoutConfiguration.layoutOptions).then(readiness.startDeadline, readiness.ready);
     }
   }, [diagramId, nodesInitialized, neverLaidOut]);
 

@@ -23,7 +23,7 @@ import {
   UseWalkthroughMutationsValue,
 } from './useWalkthroughMutations.types';
 
-const uploadWalkthroughMutation = gql`
+export const uploadWalkthroughMutation = gql`
   mutation uploadWalkthrough($input: UploadWalkthroughInput!) {
     uploadWalkthrough(input: $input) {
       __typename
@@ -42,7 +42,7 @@ const uploadWalkthroughMutation = gql`
   }
 `;
 
-const deleteWalkthroughMutation = gql`
+export const deleteWalkthroughMutation = gql`
   mutation deleteWalkthrough($input: DeleteWalkthroughInput!) {
     deleteWalkthrough(input: $input) {
       __typename

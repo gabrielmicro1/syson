@@ -13,8 +13,10 @@
 import { MockedProvider, MockedResponse } from '@apollo/client/testing';
 import { Selection } from '@eclipse-sirius/sirius-components-core';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { GraphQLError } from 'graphql';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getWalkthroughQuery } from './useWalkthrough';
+import { deleteWalkthroughMutation, uploadWalkthroughMutation } from './useWalkthroughMutations';
 import { takeArrangeRequest } from './walkthroughArrangeRequests';
 import { setDiagramReady } from './walkthroughReadyDiagrams';
 import { setDiagramUnarranged } from './walkthroughUnarrangedDiagrams';
@@ -111,6 +113,32 @@ const walkthroughMock = (walkthrough: GQLWalkthrough | null): MockedResponse => 
 const failingWalkthroughMock = (): MockedResponse => ({
   request: { query: getWalkthroughQuery, variables: { editingContextId } },
   error: new Error('The server is not reachable'),
+});
+
+const graphQLErrorWalkthroughMock = (): MockedResponse => ({
+  request: { query: getWalkthroughQuery, variables: { editingContextId } },
+  result: {
+    data: { viewer: { __typename: 'Viewer', editingContext: { __typename: 'EditingContext', walkthrough: null } } },
+    errors: [new GraphQLError('INTERNAL_ERROR', { path: ['viewer', 'editingContext', 'walkthrough'] })],
+  },
+});
+
+const deleteMock = (delay: number): MockedResponse => ({
+  request: { query: deleteWalkthroughMutation },
+  variableMatcher: () => true,
+  result: { data: { deleteWalkthrough: { __typename: 'SuccessPayload' } } },
+  delay,
+});
+
+const uploadMock = (delay: number): MockedResponse => ({
+  request: { query: uploadWalkthroughMutation },
+  variableMatcher: () => true,
+  result: {
+    data: {
+      uploadWalkthrough: { __typename: 'UploadWalkthroughSuccessPayload', id: 'upload-1', notFound: [], warnings: [] },
+    },
+  },
+  delay,
 });
 
 const loadedThenFailingMocks = (walkthrough: GQLWalkthrough): MockedResponse[] => [
@@ -407,5 +435,80 @@ describe('WalkthroughView', () => {
       );
       expect(calls).toEqual([['element-c']]);
     });
+  });
+  it('shows the title of the walkthrough above the step header', async () => {
+    renderView(threeSteps);
+
+    expect(await screen.findByText('Tour')).toBeTruthy();
+    expect(screen.getByText('Step 1 of 3')).toBeTruthy();
+    const title = screen.getByText('Tour');
+    const header = screen.getByText('Step 1 of 3');
+    expect(title.compareDocumentPosition(header) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('shows the error state, not the empty state, when the query answers a GraphQL error for the walkthrough', async () => {
+    renderWithMocks([graphQLErrorWalkthroughMock(), walkthroughMock(threeSteps)]);
+
+    expect(await screen.findByText('The walkthrough could not be loaded.')).toBeTruthy();
+    expect(screen.queryByText('This project has no walkthrough.')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Upload walkthrough' })).toBeNull();
+    expect(button('Retry')).toBeTruthy();
+  });
+
+  it('lists a name that is not found more than once without duplicate keys', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const duplicated: GQLWalkthrough = {
+      title: 'Duplicates',
+      steps: [
+        { title: 'Only', text: 'Only', representationId: null, selectedElementIds: [], notFound: ['A::b', 'A::b'] },
+      ],
+    };
+    renderView(duplicated);
+
+    expect(await screen.findByText('Not found in the model:')).toBeTruthy();
+    expect(screen.getAllByText('A::b')).toHaveLength(2);
+    const keyWarnings = consoleError.mock.calls.filter((call) => String(call[0]).includes('same key'));
+    consoleError.mockRestore();
+    expect(keyWarnings).toEqual([]);
+  });
+
+  it('does not apply a step still waiting for its refetch once the walkthrough is removed', async () => {
+    renderWithMocks([
+      { ...walkthroughMock(threeSteps), maxUsageCount: 1 },
+      { ...walkthroughMock(threeSteps), maxUsageCount: 1, delay: 100 },
+      deleteMock(300),
+      walkthroughMock(null),
+    ]);
+    expect(await screen.findByText('Step 1 of 3')).toBeTruthy();
+
+    fireEvent.click(button('Next'));
+    fireEvent.click(button('Walkthrough actions'));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Remove' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove' }));
+
+    expect(await screen.findByText('This project has no walkthrough.', {}, { timeout: 2000 })).toBeTruthy();
+    expect(mocks.setSelection).not.toHaveBeenCalled();
+    expect(takeArrangeRequest('diagram-2')).toBe(false);
+  });
+
+  it('does not apply a step still waiting for its refetch once a replacement is chosen', async () => {
+    const replacement: GQLWalkthrough = { ...threeSteps, title: 'Replacement' };
+    renderWithMocks([
+      { ...walkthroughMock(threeSteps), maxUsageCount: 1 },
+      { ...walkthroughMock(threeSteps), maxUsageCount: 1, delay: 100 },
+      uploadMock(300),
+      walkthroughMock(replacement),
+    ]);
+    expect(await screen.findByText('Step 1 of 3')).toBeTruthy();
+
+    fireEvent.click(button('Next'));
+    const file = new File(['{}'], 'walkthrough.json', { type: 'application/json' });
+    // jsdom's File has no text().
+    Object.defineProperty(file, 'text', { value: () => Promise.resolve('{}') });
+    fireEvent.change(screen.getByTestId('walkthrough-file-input'), { target: { files: [file] } });
+
+    expect(await screen.findByText('Replacement', {}, { timeout: 2000 })).toBeTruthy();
+    expect(mocks.setSelection).not.toHaveBeenCalled();
+    expect(takeArrangeRequest('diagram-2')).toBe(false);
   });
 });
