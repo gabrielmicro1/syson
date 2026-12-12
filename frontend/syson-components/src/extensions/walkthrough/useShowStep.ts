@@ -26,6 +26,18 @@ interface PendingElementSelection {
 const DIAGRAM_READY_TIMEOUT_MS = 5000;
 
 /**
+ * Applies a selection to one view or representation; a failure in one of them must not stop the others or break the
+ * walkthrough panel, and there is nothing more the panel could do about it.
+ */
+const applyQuietly = (applySelection: ((selection: Selection) => void) | null | undefined, selection: Selection) => {
+  try {
+    applySelection?.(selection);
+  } catch (error) {
+    // The other views and the representation still receive the selection.
+  }
+};
+
+/**
  * Applies the selection of a walkthrough step.
  *
  * This is the only place that decides how a step is shown. It uses two selections: first the diagram, so that
@@ -48,13 +60,20 @@ export const useShowStep = (): ((step: GQLWalkthroughStep) => void) => {
 
   const displayedRepresentationId = displayedRepresentationMetadata?.id ?? null;
 
-  const selectElements = (elementIds: string[]) => {
+  /**
+   * Selects the elements in the Details view and the side panel views and, when representationId is null (a step
+   * without a diagram) or names the displayed representation, in the displayed representation. A late selection
+   * must never replace the selection of another diagram that the reader has displayed in the meantime.
+   */
+  const selectElements = (elementIds: string[], representationId: string | null) => {
     const selection: Selection = { entries: elementIds.map((id) => ({ id })) };
     setSelection(selection);
     getWorkbenchPanelHandles().forEach((panelHandle) =>
-      panelHandle.getWorkbenchViewHandles().forEach((viewHandle) => viewHandle.applySelection?.(selection))
+      panelHandle.getWorkbenchViewHandles().forEach((viewHandle) => applyQuietly(viewHandle.applySelection, selection))
     );
-    getDisplayedRepresentationHandle()?.applySelection?.(selection);
+    if (representationId === null || representationId === displayedRepresentationId) {
+      applyQuietly(getDisplayedRepresentationHandle()?.applySelection, selection);
+    }
   };
 
   useEffect(() => {
@@ -62,7 +81,7 @@ export const useShowStep = (): ((step: GQLWalkthroughStep) => void) => {
       return undefined;
     }
     const selectPendingElements = () => {
-      selectElements(pending.elementIds);
+      selectElements(pending.elementIds, pending.representationId);
       setPending(null);
     };
     if (displayedRepresentationId === pending.representationId && pendingDiagramReady) {
@@ -83,7 +102,7 @@ export const useShowStep = (): ((step: GQLWalkthroughStep) => void) => {
         setPending({ representationId, elementIds: selectedElementIds });
       }
     } else if (selectedElementIds.length > 0) {
-      selectElements(selectedElementIds);
+      selectElements(selectedElementIds, null);
     }
   };
 };

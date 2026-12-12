@@ -28,13 +28,13 @@ import MenuItem from '@mui/material/MenuItem';
 import Select, { SelectChangeEvent } from '@mui/material/Select';
 import { Theme } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
-import React, { forwardRef, useImperativeHandle, useRef, useState } from 'react';
+import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { makeStyles } from 'tss-react/mui';
 import { useShowStep } from './useShowStep';
 import { useStepPosition } from './useStepPosition';
 import { useWalkthrough } from './useWalkthrough';
 import { useWalkthroughMutations } from './useWalkthroughMutations';
-import { requestArrange } from './walkthroughArrangeRequests';
+import { clearArrangeRequests, requestArrange } from './walkthroughArrangeRequests';
 import { useDiagramUnarranged } from './walkthroughUnarrangedDiagrams';
 import { WalkthroughStepText } from './WalkthroughStepText';
 import { WalkthroughViewState } from './WalkthroughView.types';
@@ -96,10 +96,13 @@ export const WalkthroughView = forwardRef<WorkbenchViewHandle, WorkbenchViewComp
     const showStep = useShowStep();
     const diagramNotArranged = useDiagramUnarranged(steps[position]?.representationId ?? null);
 
+    useEffect(() => clearArrangeRequests, []);
+
     const goToStep = (index: number) => {
       const step = steps[index];
       if (step) {
         setPosition(index);
+        clearArrangeRequests();
         if (step.representationId) {
           requestArrange(step.representationId);
         }

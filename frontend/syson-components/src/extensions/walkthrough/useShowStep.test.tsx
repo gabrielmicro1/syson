@@ -20,6 +20,7 @@ import { setDiagramReady } from './walkthroughReadyDiagrams';
 const mocks = vi.hoisted(() => ({
   calls: [] as string[],
   displayedRepresentationId: null as string | null,
+  failingViewHandle: false,
 }));
 
 const record = (target: string) => (selection: Selection) =>
@@ -41,6 +42,17 @@ vi.mock('@eclipse-sirius/sirius-components-core', async (importOriginal) => {
       getWorkbenchPanelHandles: () => [
         {
           getWorkbenchViewHandles: () => [
+            ...(mocks.failingViewHandle
+              ? [
+                  {
+                    id: 'failing',
+                    getWorkbenchViewConfiguration: () => ({}),
+                    applySelection: () => {
+                      throw new Error('This view cannot apply a selection');
+                    },
+                  },
+                ]
+              : []),
             { id: 'explorer', getWorkbenchViewConfiguration: () => ({}), applySelection: record('explorer') },
             { id: 'walkthrough', getWorkbenchViewConfiguration: () => ({}), applySelection: null },
           ],
@@ -61,6 +73,7 @@ const step = (representationId: string | null, selectedElementIds: string[]): GQ
 beforeEach(() => {
   mocks.calls = [];
   mocks.displayedRepresentationId = null;
+  mocks.failingViewHandle = false;
   setDiagramReady('d1', false);
   setDiagramReady('d2', false);
 });
@@ -137,5 +150,29 @@ describe('useShowStep', () => {
       vi.advanceTimersByTime(200);
     });
     expect(mocks.calls).toEqual(['setSelection:d1', 'setSelection:a', 'explorer:a']);
+  });
+
+  it('keeps a late selection off another diagram that the reader displayed in the meantime', () => {
+    vi.useFakeTimers();
+    const { result, rerender } = renderHook(() => useShowStep());
+
+    act(() => result.current(step('d1', ['a'])));
+    mocks.displayedRepresentationId = 'd2';
+    rerender();
+    act(() => setDiagramReady('d2', true));
+    act(() => {
+      vi.advanceTimersByTime(5100);
+    });
+
+    expect(mocks.calls).toEqual(['setSelection:d1', 'setSelection:a', 'explorer:a']);
+  });
+
+  it('applies the selection to the remaining handles when one of them fails', () => {
+    mocks.failingViewHandle = true;
+    mocks.displayedRepresentationId = 'd2';
+    const { result } = renderHook(() => useShowStep());
+
+    expect(() => act(() => result.current(step(null, ['c'])))).not.toThrow();
+    expect(mocks.calls).toEqual(['setSelection:c', 'explorer:c', 'representation:c']);
   });
 });

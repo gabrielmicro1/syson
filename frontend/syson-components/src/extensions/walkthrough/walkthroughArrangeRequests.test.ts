@@ -11,7 +11,7 @@
  *     micro1 - initial API and implementation
  *******************************************************************************/
 import { describe, expect, it } from 'vitest';
-import { requestArrange, takeArrangeRequest } from './walkthroughArrangeRequests';
+import { clearArrangeRequests, requestArrange, takeArrangeRequest } from './walkthroughArrangeRequests';
 
 describe('walkthroughArrangeRequests', () => {
   it('has no request for a diagram that was never requested', () => {
@@ -37,5 +37,15 @@ describe('walkthroughArrangeRequests', () => {
     expect(takeArrangeRequest('d3')).toBe(true);
     expect(takeArrangeRequest('d5')).toBe(false);
     expect(takeArrangeRequest('d4')).toBe(true);
+  });
+
+  it('drops every outstanding request when cleared, and takes new requests afterwards', () => {
+    requestArrange('d6');
+    requestArrange('d7');
+    clearArrangeRequests();
+    expect(takeArrangeRequest('d6')).toBe(false);
+    expect(takeArrangeRequest('d7')).toBe(false);
+    requestArrange('d6');
+    expect(takeArrangeRequest('d6')).toBe(true);
   });
 });

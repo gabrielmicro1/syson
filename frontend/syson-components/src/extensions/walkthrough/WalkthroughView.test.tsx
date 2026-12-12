@@ -51,6 +51,14 @@ vi.mock('@eclipse-sirius/sirius-components-core', async (importOriginal) => {
 
 const editingContextId = 'editing-context-1';
 
+const twoDiagramSteps: GQLWalkthrough = {
+  title: 'Two diagrams',
+  steps: [
+    { title: 'Diagram A', text: 'A', representationId: 'diagram-a', selectedElementIds: [], notFound: [] },
+    { title: 'Diagram B', text: 'B', representationId: 'diagram-b', selectedElementIds: [], notFound: [] },
+  ],
+};
+
 const threeSteps: GQLWalkthrough = {
   title: 'Tour',
   steps: [
@@ -328,5 +336,27 @@ describe('WalkthroughView', () => {
     act(() => setDiagramUnarranged('diagram-2', true));
     expect(screen.queryByText(/This diagram has not been arranged/)).toBeNull();
     act(() => setDiagramUnarranged('diagram-2', false));
+  });
+
+  it('keeps only the arrange request of the step being shown', async () => {
+    renderView(twoDiagramSteps);
+
+    expect(await screen.findByText('Step 1 of 2')).toBeTruthy();
+    fireEvent.click(button('Show'));
+    fireEvent.click(button('Next'));
+    expect(await screen.findByText('Step 2 of 2')).toBeTruthy();
+
+    expect(takeArrangeRequest('diagram-a')).toBe(false);
+    expect(takeArrangeRequest('diagram-b')).toBe(true);
+  });
+
+  it('drops the outstanding arrange request when the panel unmounts', async () => {
+    const { unmount } = renderView(twoDiagramSteps);
+
+    expect(await screen.findByText('Step 1 of 2')).toBeTruthy();
+    fireEvent.click(button('Show'));
+    unmount();
+
+    expect(takeArrangeRequest('diagram-a')).toBe(false);
   });
 });

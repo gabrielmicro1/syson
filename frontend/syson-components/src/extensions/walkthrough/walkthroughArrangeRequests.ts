@@ -27,3 +27,10 @@ export const requestArrange = (representationId: string): void => {
  */
 export const takeArrangeRequest = (representationId: string): boolean =>
   requestedRepresentationIds.delete(representationId);
+
+/**
+ * Drops every outstanding request, so that only the step being shown can have its diagram arranged.
+ */
+export const clearArrangeRequests = (): void => {
+  requestedRepresentationIds.clear();
+};
