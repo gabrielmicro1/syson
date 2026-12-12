@@ -1,0 +1,42 @@
+extend type EditingContext {
+  walkthrough: Walkthrough
+}
+
+type Walkthrough {
+  title: String!
+  steps: [WalkthroughStep!]!
+}
+
+type WalkthroughStep {
+  title: String!
+  text: String!
+  representationId: ID
+  selectedElementIds: [ID!]!
+  notFound: [String!]!
+}
+
+extend type Mutation {
+  uploadWalkthrough(input: UploadWalkthroughInput!): UploadWalkthroughPayload!
+  deleteWalkthrough(input: DeleteWalkthroughInput!): DeleteWalkthroughPayload!
+}
+
+input UploadWalkthroughInput {
+  id: ID!
+  editingContextId: ID!
+  content: String!
+}
+
+type UploadWalkthroughSuccessPayload {
+  id: ID!
+  notFound: [String!]!
+  warnings: [String!]!
+}
+
+union UploadWalkthroughPayload = ErrorPayload | UploadWalkthroughSuccessPayload
+
+input DeleteWalkthroughInput {
+  id: ID!
+  editingContextId: ID!
+}
+
+union DeleteWalkthroughPayload = ErrorPayload | SuccessPayload
