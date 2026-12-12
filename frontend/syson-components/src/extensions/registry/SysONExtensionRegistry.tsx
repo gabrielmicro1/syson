@@ -11,7 +11,11 @@
  *     Obeo - initial API and implementation
  *******************************************************************************/
 
-import { ExtensionRegistry } from '@eclipse-sirius/sirius-components-core';
+import {
+  ExtensionRegistry,
+  WorkbenchViewContribution,
+  workbenchViewContributionExtensionPoint,
+} from '@eclipse-sirius/sirius-components-core';
 import {
   DIAGRAM_REPRESENTATION_KIND,
   diagramToolbarActionExtensionPoint,
@@ -51,6 +55,7 @@ import {
   navigationBarMenuIconExtensionPoint,
 } from '@eclipse-sirius/sirius-web-application';
 import QuestionMarkOutlinedIcon from '@mui/icons-material/QuestionMarkOutlined';
+import TourOutlinedIcon from '@mui/icons-material/TourOutlined';
 import { Edge, Node, useStoreApi } from '@xyflow/react';
 import { SysMLImportedPackageNodePaletteAppearanceSection } from '../../nodes/imported_package/SysMLImportedPackageNodePaletteAppearanceSection';
 import { SysMLNoteNodePaletteAppearanceSection } from '../../nodes/note/SysMLNoteNodePaletteAppearanceSection';
@@ -73,6 +78,8 @@ import { SysONNavigationBarMenuIcon } from '../navigationBarMenu/SysONNavigation
 import { PublishProjectSysMLContentsAsLibraryCommand } from '../omnibox/PublishProjectSysMLContentsAsLibraryCommand';
 import { RotateNodeToolOverriddenContribution } from '../rotateNodeTool/RotateNodeToolOverriddenContribution';
 import { SysONDiagramPanelMenu } from '../SysONDiagramPanelMenu';
+import { WalkthroughView } from '../walkthrough/WalkthroughView';
+import { walkthroughWorkbenchConfigurationLink } from '../walkthrough/walkthroughWorkbenchConfigurationLink';
 
 const sysONExtensionRegistry: ExtensionRegistry = new ExtensionRegistry();
 
@@ -107,9 +114,29 @@ const apolloClientOptionsConfigurer: ApolloClientOptionsConfigurer = (currentOpt
     documentTransform: newDocumentTransform,
   };
 };
+const walkthroughApolloClientOptionsConfigurer: ApolloClientOptionsConfigurer = (currentOptions) => {
+  const { link } = currentOptions;
+  return {
+    ...currentOptions,
+    link: link ? walkthroughWorkbenchConfigurationLink.concat(link) : link,
+  };
+};
 sysONExtensionRegistry.putData(apolloClientOptionsConfigurersExtensionPoint, {
   identifier: `syson_${apolloClientOptionsConfigurersExtensionPoint.identifier}`,
-  data: [apolloClientOptionsConfigurer],
+  data: [apolloClientOptionsConfigurer, walkthroughApolloClientOptionsConfigurer],
+});
+
+const workbenchViewContributions: WorkbenchViewContribution[] = [
+  {
+    id: 'walkthrough',
+    title: 'Walkthrough',
+    icon: <TourOutlinedIcon />,
+    component: WalkthroughView,
+  },
+];
+sysONExtensionRegistry.putData<WorkbenchViewContribution[]>(workbenchViewContributionExtensionPoint, {
+  identifier: `syson_${workbenchViewContributionExtensionPoint.identifier}`,
+  data: workbenchViewContributions,
 });
 
 sysONExtensionRegistry.addComponent(diagramToolbarActionExtensionPoint, {

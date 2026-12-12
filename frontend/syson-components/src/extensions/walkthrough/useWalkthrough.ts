@@ -1,0 +1,62 @@
+/*******************************************************************************
+ * Copyright (c) 2026 micro1.
+ * This program and the accompanying materials
+ * are made available under the terms of the Eclipse Public License v2.0
+ * which accompanies this distribution, and is available at
+ * https://www.eclipse.org/legal/epl-2.0/
+ *
+ * SPDX-License-Identifier: EPL-2.0
+ *
+ * Contributors:
+ *     micro1 - initial API and implementation
+ *******************************************************************************/
+import { gql, useQuery } from '@apollo/client';
+import { useMultiToast } from '@eclipse-sirius/sirius-components-core';
+import { useEffect } from 'react';
+import { GQLGetWalkthroughData, GQLGetWalkthroughVariables, UseWalkthroughValue } from './useWalkthrough.types';
+
+export const getWalkthroughQuery = gql`
+  query getWalkthrough($editingContextId: ID!) {
+    viewer {
+      editingContext(editingContextId: $editingContextId) {
+        walkthrough {
+          title
+          steps {
+            title
+            text
+            representationId
+            selectedElementIds
+            notFound
+          }
+        }
+      }
+    }
+  }
+`;
+
+export const useWalkthrough = (editingContextId: string): UseWalkthroughValue => {
+  const { loading, data, error, refetch } = useQuery<GQLGetWalkthroughData, GQLGetWalkthroughVariables>(
+    getWalkthroughQuery,
+    {
+      variables: { editingContextId },
+    }
+  );
+
+  const { addErrorMessage } = useMultiToast();
+
+  useEffect(() => {
+    if (error) {
+      addErrorMessage(error.message);
+    }
+  }, [error]);
+
+  const walkthrough = data?.viewer.editingContext.walkthrough ?? null;
+
+  return {
+    walkthrough,
+    loading,
+    refetch: () => {
+      refetch();
+    },
+  };
+};
