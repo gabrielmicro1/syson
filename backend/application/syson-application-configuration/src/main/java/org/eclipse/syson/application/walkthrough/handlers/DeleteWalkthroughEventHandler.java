@@ -32,6 +32,8 @@ import org.eclipse.sirius.components.representations.MessageLevel;
 import org.eclipse.sirius.web.application.UUIDParser;
 import org.eclipse.syson.application.walkthrough.WalkthroughRepository;
 import org.eclipse.syson.application.walkthrough.dto.DeleteWalkthroughInput;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import io.micrometer.core.instrument.Counter;
@@ -41,12 +43,15 @@ import reactor.core.publisher.Sinks.One;
 
 /**
  * Handles the {@code deleteWalkthrough} mutation: removes the walkthrough of the project, if any. Deleting a project
- * with no walkthrough succeeds. The diagrams created for the walkthrough are kept, and the model is never changed.
+ * with no walkthrough succeeds. The diagrams created for the walkthrough are kept, and the model is never changed. A
+ * failure of the repository is logged and answered with a generic error, so the request always completes.
  *
  * @author micro1
  */
 @Service
 public class DeleteWalkthroughEventHandler implements IEditingContextEventHandler {
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(DeleteWalkthroughEventHandler.class);
 
     private final WalkthroughRepository walkthroughRepository;
 
@@ -68,6 +73,7 @@ public class DeleteWalkthroughEventHandler implements IEditingContextEventHandle
     }
 
     @Override
+    @SuppressWarnings("checkstyle:IllegalCatch")
     public void handle(One<IPayload> payloadSink, Many<ChangeDescription> changeDescriptionSink, IEditingContext editingContext, IInput input) {
         this.counter.increment();
 
@@ -80,8 +86,13 @@ public class DeleteWalkthroughEventHandler implements IEditingContextEventHandle
         if (input instanceof DeleteWalkthroughInput) {
             Optional<UUID> editingContextId = new UUIDParser().parse(editingContext.getId());
             if (editingContextId.isPresent()) {
-                this.walkthroughRepository.delete(editingContextId.get());
-                payload = new SuccessPayload(input.id());
+                try {
+                    this.walkthroughRepository.delete(editingContextId.get());
+                    payload = new SuccessPayload(input.id());
+                } catch (RuntimeException exception) {
+                    LOGGER.error("The walkthrough of the editing context {} could not be removed", editingContext.getId(), exception);
+                    messages = List.of(new Message("The walkthrough could not be removed.", MessageLevel.ERROR));
+                }
             } else {
                 messages = List.of(new Message("The editing context id " + editingContext.getId() + " is not a valid project id.", MessageLevel.ERROR));
             }

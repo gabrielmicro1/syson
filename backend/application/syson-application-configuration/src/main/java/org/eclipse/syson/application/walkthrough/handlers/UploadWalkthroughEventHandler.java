@@ -36,6 +36,8 @@ import org.eclipse.syson.application.walkthrough.WalkthroughRepository;
 import org.eclipse.syson.application.walkthrough.WalkthroughResolutionService;
 import org.eclipse.syson.application.walkthrough.dto.UploadWalkthroughInput;
 import org.eclipse.syson.application.walkthrough.dto.UploadWalkthroughSuccessPayload;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import io.micrometer.core.instrument.Counter;
@@ -52,11 +54,17 @@ import reactor.core.publisher.Sinks.One;
  * model is never changed: the change kind is {@link ChangeKind#REPRESENTATION_CREATION} when a diagram was created, so
  * that open explorers show it, and {@link ChangeKind#NOTHING} otherwise.
  * </p>
+ * <p>
+ * The walkthrough is stored only after its diagrams and names have been handled. Any failure is logged and answered
+ * with a generic error, so the request always completes and a failed upload never replaces the stored walkthrough.
+ * </p>
  *
  * @author micro1
  */
 @Service
 public class UploadWalkthroughEventHandler implements IEditingContextEventHandler {
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(UploadWalkthroughEventHandler.class);
 
     private final WalkthroughParser walkthroughParser;
 
@@ -85,34 +93,42 @@ public class UploadWalkthroughEventHandler implements IEditingContextEventHandle
     }
 
     @Override
+    @SuppressWarnings("checkstyle:IllegalCatch")
     public void handle(One<IPayload> payloadSink, Many<ChangeDescription> changeDescriptionSink, IEditingContext editingContext, IInput input) {
         this.counter.increment();
 
         List<Message> messages = List.of(new Message(this.messageService.invalidInput(input.getClass().getSimpleName(), UploadWalkthroughInput.class.getSimpleName()),
                 MessageLevel.ERROR));
-        ChangeDescription changeDescription = new ChangeDescription(ChangeKind.NOTHING, editingContext.getId(), input);
-
+        String changeKind = ChangeKind.NOTHING;
         IPayload payload = null;
 
         if (input instanceof UploadWalkthroughInput uploadInput && editingContext instanceof IEMFEditingContext emfEditingContext) {
-            Optional<UUID> editingContextId = new UUIDParser().parse(editingContext.getId());
-            if (editingContextId.isEmpty()) {
-                messages = List.of(new Message("The editing context id " + editingContext.getId() + " is not a valid project id.", MessageLevel.ERROR));
-            } else {
-                WalkthroughParseResult parseResult = this.walkthroughParser.parse(uploadInput.content());
-                if (parseResult.document() == null || !parseResult.errors().isEmpty()) {
-                    messages = parseResult.errors().stream()
-                            .map(error -> new Message(error, MessageLevel.ERROR))
-                            .toList();
+            try {
+                Optional<UUID> editingContextId = new UUIDParser().parse(editingContext.getId());
+                if (editingContextId.isEmpty()) {
+                    messages = List.of(new Message("The editing context id " + editingContext.getId() + " is not a valid project id.", MessageLevel.ERROR));
                 } else {
-                    this.walkthroughRepository.save(editingContextId.get(), uploadInput.content());
-                    boolean diagramCreated = this.walkthroughResolutionService.ensureDiagrams(emfEditingContext, parseResult.document());
-                    List<String> notFound = this.walkthroughResolutionService.notFound(emfEditingContext, parseResult.document());
-                    payload = new UploadWalkthroughSuccessPayload(input.id(), notFound, List.copyOf(parseResult.warnings()));
-                    if (diagramCreated) {
-                        changeDescription = new ChangeDescription(ChangeKind.REPRESENTATION_CREATION, editingContext.getId(), input);
+                    WalkthroughParseResult parseResult = this.walkthroughParser.parse(uploadInput.content());
+                    if (parseResult.document() == null || !parseResult.errors().isEmpty()) {
+                        messages = parseResult.errors().stream()
+                                .map(error -> new Message(error, MessageLevel.ERROR))
+                                .toList();
+                    } else {
+                        // If ensureDiagrams fails part way, some diagrams may exist already: refresh the explorers anyway.
+                        changeKind = ChangeKind.REPRESENTATION_CREATION;
+                        boolean diagramCreated = this.walkthroughResolutionService.ensureDiagrams(emfEditingContext, parseResult.document());
+                        if (!diagramCreated) {
+                            changeKind = ChangeKind.NOTHING;
+                        }
+                        List<String> notFound = this.walkthroughResolutionService.notFound(emfEditingContext, parseResult.document());
+                        // Saved last, so that a failure above leaves the previous walkthrough in place.
+                        this.walkthroughRepository.save(editingContextId.get(), uploadInput.content());
+                        payload = new UploadWalkthroughSuccessPayload(input.id(), notFound, List.copyOf(parseResult.warnings()));
                     }
                 }
+            } catch (RuntimeException exception) {
+                LOGGER.error("The walkthrough of the editing context {} could not be uploaded", editingContext.getId(), exception);
+                messages = List.of(new Message("The walkthrough could not be uploaded.", MessageLevel.ERROR));
             }
         }
 
@@ -121,6 +137,6 @@ public class UploadWalkthroughEventHandler implements IEditingContextEventHandle
         }
 
         payloadSink.tryEmitValue(payload);
-        changeDescriptionSink.tryEmitNext(changeDescription);
+        changeDescriptionSink.tryEmitNext(new ChangeDescription(changeKind, editingContext.getId(), input));
     }
 }

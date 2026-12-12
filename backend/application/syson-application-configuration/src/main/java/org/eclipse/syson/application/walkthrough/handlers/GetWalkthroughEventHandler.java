@@ -44,7 +44,8 @@ import reactor.core.publisher.Sinks.One;
  *
  * <p>
  * The walkthrough is null when the project has none, and also when the stored text no longer parses, which is logged
- * as a warning.
+ * as a warning. Any failure while reading or resolving is logged and also answered with no walkthrough, so the query
+ * always completes.
  * </p>
  *
  * @author micro1
@@ -78,18 +79,24 @@ public class GetWalkthroughEventHandler implements IEditingContextEventHandler {
     }
 
     @Override
+    @SuppressWarnings("checkstyle:IllegalCatch")
     public void handle(One<IPayload> payloadSink, Many<ChangeDescription> changeDescriptionSink, IEditingContext editingContext, IInput input) {
         this.counter.increment();
 
         ResolvedWalkthrough walkthrough = null;
         if (input instanceof GetWalkthroughInput && editingContext instanceof IEMFEditingContext emfEditingContext) {
-            Optional<String> content = new UUIDParser().parse(editingContext.getId())
-                    .flatMap(this.walkthroughRepository::findContent);
-            if (content.isPresent()) {
-                walkthrough = this.resolve(emfEditingContext, content.get());
+            try {
+                Optional<String> content = new UUIDParser().parse(editingContext.getId())
+                        .flatMap(this.walkthroughRepository::findContent);
+                if (content.isPresent()) {
+                    walkthrough = this.resolve(emfEditingContext, content.get());
+                }
+            } catch (RuntimeException exception) {
+                LOGGER.error("The walkthrough of the editing context {} could not be read", editingContext.getId(), exception);
             }
         }
 
+        // A query: no change description is emitted, as in the expressions query handler.
         payloadSink.tryEmitValue(new GetWalkthroughPayload(input.id(), walkthrough));
     }
 
@@ -99,7 +106,7 @@ public class GetWalkthroughEventHandler implements IEditingContextEventHandler {
         if (parseResult.document() != null && parseResult.errors().isEmpty()) {
             walkthrough = this.walkthroughResolutionService.resolve(editingContext, parseResult.document());
         } else {
-            LOGGER.warn("The stored walkthrough of the editing context {} no longer parses: {}", editingContext.getId(), parseResult.errors());
+            LOGGER.warn("The stored walkthrough of the editing context {} no longer parses ({} errors)", editingContext.getId(), parseResult.errors().size());
         }
         return walkthrough;
     }
