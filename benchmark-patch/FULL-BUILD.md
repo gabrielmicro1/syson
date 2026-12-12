@@ -95,12 +95,29 @@ SYSML_OTS=/path/to/sysml-ots IMAGE=syson-benchmark:v2026.9.6-bp3 benchmark-patch
 
 Build the image before running `mvn clean verify` (or after it, with the `package` step again): `verify` starts with `clean`, and the image copies `target/syson-application-*.jar`. Clear the old `static` folder first so that bundles of earlier builds do not end up in the jar.
 
+Current image: `syson-benchmark:v2026.9.6-bp3`, id `sha256:63a9c970fe055f9b51cf402cac9127fb97e98146cc39f70a4a9eb465d01fd43b` (2026-12-12, branch head `ac127936`, frontend built with the clean environment below).
+
+### Build-time environment values in the frontend bundle
+
+The upstream `frontend/syson/vite.config.js` defines `'process.env': { ...process.env, ... }`, so `vite build` writes the environment of the build process into `index-*.js`. Through `npm run build` (npm and turbo) that includes `USER`, `HOME`, `PATH`, `PWD`, `INIT_CWD` and the `npm_config_*` paths. An image built that way on a personal machine therefore carries that machine's user name, home path and PATH, and each build gives a different bundle. Turbo filters the environment, so tokens and other variables were not found, but a `vite build` run outside turbo would embed everything that is set.
+
+For an image meant for distribution, build the frontend in a clean environment: in CI, or locally by calling `vite` directly with a minimal environment (`npm ci` as usual first, since it needs the registry token from the normal environment):
+
+```bash
+NODE=$(node -p process.execPath)
+(cd frontend/syson-components && env -i PATH=/usr/bin:/bin HOME=/var/empty CI=true "$NODE" ../../node_modules/vite/bin/vite.js build)
+(cd frontend/syson && env -i PATH=/usr/bin:/bin HOME=/var/empty CI=true npm_package_version=2026.9.6 "$NODE" ../../node_modules/vite/bin/vite.js build)
+```
+
+`npm_package_version` feeds the version shown in the footer (`VITE_APP_VERSION`); `git` must be in `/usr/bin` for the commit hash. This skips the `tsc` type check of `npm run build`; run `npm run build` once before for that. Checked on 2026-12-12: after this build, neither the user name nor the home path appears anywhere in `frontend/syson/dist` (both were present after `npm run build`), and the bundle's `process.env` holds only `CI`, `HOME`, `NODE_ENV`, `PATH`, `npm_package_version` and a macOS `__CF_USER_TEXT_ENCODING`. The repository path itself must not reveal anything either: nothing in the bundle referred to it after this build. Do not change `vite.config.js` for this; it is upstream code.
+
 Database: the image's `application.properties` sets `spring.liquibase.change-log=classpath:db/syson/db.changelog-master.xml`. That master includes Sirius Web's `db/db.changelog-master.xml` and then adds the `syson_walkthrough` table. A deployment that overrides `spring.liquibase.change-log` (environment variable `SPRING_LIQUIBASE_CHANGELOG` or a properties file) must point it at `classpath:db/syson/db.changelog-master.xml`; pointing it at Sirius Web's master leaves the `syson_walkthrough` table out, so walkthroughs cannot be stored or read (not tried; follows from the change logs). An existing bp2 database upgrades in place: on first start Liquibase runs only the walkthrough change set (`Run: 1, Previously run: 22`) and the Sirius Web change sets keep their file names, so none is run again.
 
 Checks done on the bp3 image (2026-12-12):
 
 - `mvn -B -e clean verify -Dcheckstyle.skip=true`: same result as the baseline: `syson-application` `Tests run: 1197, Failures: 1` (the 65 extra tests are the walkthrough tests), the one failure being `ExpressionsControllersIntegrationTests.topLevelExpressionTextualRepresentation`; all earlier modules pass. It took 49.5 min on a loaded machine. Frontend: `npx vitest run` in `frontend/syson-components`, 41 tests in 8 files pass.
 
+- Rebuilt at `ac127936` (frontend change only): `npx vitest run` 45 tests in 8 files pass, `GeneralPurposeTests` pass, `test.sh` and the end-to-end test (twice) pass on the new image; the backend suite was not re-run.
 - `benchmark-patch/test.sh`: `behavior`, `constructs` and `station` all OK (0 errors, 0 warnings), content checks OK.
 - Upgrade: a bp2 database with a project, opened by bp3, keeps the project, model and diagram; `databasechangelog` goes from 22 to 23 rows, the new row being `db/syson/walkthrough.changelog.xml::2026-12-12-create-syson-walkthrough::micro1`.
 - `docker compose restart` keeps an uploaded walkthrough (same steps, same resolved ids).
