@@ -1,0 +1,70 @@
+# Full build of the fork (branch `model-walkthrough`, cut from `benchmark-export-fixes`)
+
+Built on macOS arm64, 2026-12-12. Result: image `syson-benchmark:v2026.9.6-bp3-base` (local only, not pushed).
+Unlike `build.sh` (class swap into the published base image), this builds everything from source.
+
+## Prerequisites
+
+- JDK 21 (the default `java` on the machine is newer and must not be used):
+  `export JAVA_HOME=/opt/homebrew/opt/openjdk@21; export PATH=$JAVA_HOME/bin:$PATH`
+- Maven 3.10.x, Node 22 / npm 10 (the repo asks for Node 24.20 / npm 11.19; npm only warns `EBADENGINE`, the build works), Docker running.
+- GitHub Packages access for `npm.pkg.github.com` (npm) and `maven.pkg.github.com` (sirius-web, sirius-emf-json): a token with `read:packages` in `~/.npmrc` and in a `<server>` entry in `~/.m2/settings.xml` (server ids `github-sirius-emfjson`, `github-sirius-web`). A 401/403 means the token is missing. Do not pass `-s settings.xml`: the repo's `settings.xml` reads `${env.USERNAME}`/`${env.PASSWORD}`, which are not set locally.
+- Run all commands from the repository root. Logs go to `benchmark-patch/.build-logs/` (git-ignored).
+
+## Commands, in order
+
+```bash
+# 1. Frontend (about 15 s)
+CI=true npm ci
+CI=true npm run build                    # produces frontend/syson/dist/
+
+# 2. Copy the frontend into the backend (static resources are git-ignored)
+mkdir -p backend/application/syson-frontend/src/main/resources/static
+cp -R frontend/syson/dist/* backend/application/syson-frontend/src/main/resources/static
+
+# 3. Backend build with all tests (about 21 min; syson-application alone 18.6 min)
+mvn -B -e clean verify -Dcheckstyle.skip=true
+
+# 4. Application jar without tests (about 15 s; verify does not leave the jar usable by -pl alone)
+mvn -B -e package -DskipTests -Dcheckstyle.skip=true -pl backend/application/syson-application -am
+
+# 5. Image (about 6 s)
+docker build -t syson-benchmark:v2026.9.6-bp3-base backend/application/syson-application
+
+# 6. Round-trip check (about 20 s; own compose project, port 8083, tmpfs database)
+SYSML_OTS=/path/to/sysml-ots IMAGE=syson-benchmark:v2026.9.6-bp3-base benchmark-patch/test.sh
+```
+
+Notes:
+
+- `-Dcheckstyle.skip=true` is needed. Without it step 3 stops after 1 s in `syson-sysml-metamodel-services` with 5 Checkstyle errors in `SysMLElementSerializer.java` (file is 3,606 lines, limit 3,500; repeated string literals `";"` and `"."`; two inline conditionals). These come from the benchmark patch commits, not from the build setup.
+- The build regenerates the tracked ANTLR files `backend/services/syson-direct-edit-grammar/.../DirectEditLexer.java` and `DirectEditParser.java` (different generator output). They show as modified afterwards; `git checkout backend/services/syson-direct-edit-grammar` restores them.
+- Frontend tests were not run (`npm test` is not part of the CI build job).
+
+## Run one test class
+
+Integration tests live in `syson-application` and need Docker (Testcontainers/PostgreSQL). Upstream modules must be built in the same reactor, so use `-am` with the failing-tests flag:
+
+```bash
+mvn -B -e verify -Dcheckstyle.skip=true -pl backend/application/syson-application -am \
+  -Dtest=ExpressionsControllersIntegrationTests -Dsurefire.failIfNoSpecifiedTests=false
+```
+
+A single method: `-Dtest=ExpressionsControllersIntegrationTests#topLevelExpressionTextualRepresentation`. For a test in a services module, replace the `-pl` value (for example `backend/services/syson-sysml-metamodel-services`). Not run as written for a unit-test module; the form above was not executed, only the full reactor was.
+
+## Baseline test results (unchanged branch)
+
+Maven reactor: 29 of 36 modules built; `syson-application` finished with `Tests run: 1132, Failures: 1, Errors: 0, Skipped: 0`, so the reactor ended in `BUILD FAILURE` and the remaining modules after it were not built by that run. All earlier modules passed.
+
+Known baseline failure (not fixed):
+
+- `ExpressionsControllersIntegrationTests.topLevelExpressionTextualRepresentation`: expected `s.samplingRate >= 50.0 & s.currentValue != 0.0 | s.errorCount == 0` but was `s.samplingRate >= 50.0 & (s.currentValue != 0.0 | s.errorCount == 0)`. The test encodes the upstream behavior that drops parentheses; the benchmark patch ("parenthesize operands by precedence") deliberately changes it.
+
+## Round-trip check against bp2
+
+`benchmark-patch/README.md` records that every fixture round-trips and validates on the Pilot. With the new image:
+
+- `constructs`: OK (0 errors, 0 warnings). `station`: OK (0 errors, 0 warnings).
+- `behavior`: FAIL (4 errors: `Couldn't resolve reference to Element 'isEmpty'` / `'size'`) and the `.expect` check `attribute noFlags : Boolean = SequenceFunctions::isEmpty\(flags\) or SequenceFunctions::size\(flags\) < 2;` is missing. The export drops the `SequenceFunctions::` qualifier.
+
+Cause (identified by diff, not yet verified by rebuild): the fix for "standard library call keeps its qualified name" (`getInvokedTypeName` in `SysMLElementSerializer.java`) exists only as an uncommitted edit in the main checkout and was deliberately left out of this branch. bp2 was built with it. So the branch as committed does not reproduce bp2 on that fixture; committing that edit would be expected to close the gap.
