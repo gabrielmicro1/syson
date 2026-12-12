@@ -16,6 +16,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getWalkthroughQuery } from './useWalkthrough';
 import { takeArrangeRequest } from './walkthroughArrangeRequests';
+import { setDiagramReady } from './walkthroughReadyDiagrams';
 import { setDiagramUnarranged } from './walkthroughUnarrangedDiagrams';
 import { GQLWalkthrough } from './useWalkthrough.types';
 import { WalkthroughView } from './WalkthroughView';
@@ -140,6 +141,7 @@ beforeEach(() => {
   mocks.setSelection.mockReset();
   mocks.displayedRepresentationId = null;
   mocks.displayDiagramOnSelection = true;
+  setDiagramReady('diagram-2', false);
   mocks.setSelection.mockImplementation((selection: Selection) => {
     if (mocks.displayDiagramOnSelection && selection.entries.length === 1 && selection.entries[0]?.id === 'diagram-2') {
       mocks.displayedRepresentationId = 'diagram-2';
@@ -197,6 +199,7 @@ describe('WalkthroughView', () => {
     expect(mocks.setSelection).not.toHaveBeenCalled();
 
     fireEvent.click(button('Next'));
+    act(() => setDiagramReady('diagram-2', true));
 
     await waitFor(() => {
       const calls = mocks.setSelection.mock.calls.map((call) => call[0] as Selection);
@@ -246,7 +249,7 @@ describe('WalkthroughView', () => {
     fireEvent.click(button('Next'));
     fireEvent.click(button('Next'));
     act(() => {
-      vi.advanceTimersByTime(2500);
+      vi.advanceTimersByTime(6000);
     });
 
     expect(screen.getByText('Step 3 of 3')).toBeTruthy();
@@ -297,8 +300,8 @@ describe('WalkthroughView', () => {
     expect(takeArrangeRequest('diagram-2')).toBe(true);
   });
 
-  it('tells the reader to arrange the diagram of the step while it is reported as not arranged', async () => {
-    const notice = 'This diagram has not been arranged. Press "Arrange all" in the diagram toolbar.';
+  it('tells the reader of a read-only project that the diagram of the step is not arranged', async () => {
+    const notice = 'This diagram has not been arranged. It cannot be arranged in a read-only project.';
     renderView(threeSteps, true);
 
     expect(await screen.findByText('Step 1 of 3')).toBeTruthy();
@@ -313,6 +316,17 @@ describe('WalkthroughView', () => {
     expect(await screen.findByText('Step 3 of 3')).toBeTruthy();
     expect(screen.queryByText(notice)).toBeNull();
 
+    act(() => setDiagramUnarranged('diagram-2', false));
+  });
+
+  it('does not show the read-only notice on an editable project', async () => {
+    renderView(threeSteps);
+
+    expect(await screen.findByText('Step 1 of 3')).toBeTruthy();
+    fireEvent.click(button('Next'));
+    expect(await screen.findByText('Step 2 of 3')).toBeTruthy();
+    act(() => setDiagramUnarranged('diagram-2', true));
+    expect(screen.queryByText(/This diagram has not been arranged/)).toBeNull();
     act(() => setDiagramUnarranged('diagram-2', false));
   });
 });

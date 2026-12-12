@@ -10,9 +10,10 @@
  * Contributors:
  *     micro1 - initial API and implementation
  *******************************************************************************/
-import { useSelection, useWorkbench } from '@eclipse-sirius/sirius-components-core';
+import { Selection, useSelection, useWorkbench } from '@eclipse-sirius/sirius-components-core';
 import { useEffect, useState } from 'react';
 import { GQLWalkthroughStep } from './useWalkthrough.types';
+import { useDiagramReady } from './walkthroughReadyDiagrams';
 
 interface PendingElementSelection {
   representationId: string;
@@ -20,43 +21,57 @@ interface PendingElementSelection {
 }
 
 /**
- * How long to wait for the workbench to display the step's diagram before selecting the elements anyway.
+ * How long to wait for the step's diagram to be displayed and ready before selecting the elements anyway.
  */
-const DIAGRAM_DISPLAY_TIMEOUT_MS = 2000;
+const DIAGRAM_READY_TIMEOUT_MS = 5000;
 
 /**
  * Applies the selection of a walkthrough step.
  *
  * This is the only place that decides how a step is shown. It uses two selections: first the diagram, so that
- * the workbench opens it, then, once the workbench displays that diagram, the elements, so that they are
- * selected and revealed in the diagram, the Explorer and the Details view. Two calls in the same event would be
- * batched by React into the last one only, which is why the element selection waits for the diagram.
+ * the workbench opens it, then the elements. The elements wait until the workbench displays that diagram and the
+ * diagram reports itself ready (nodes drawn and, when the walkthrough arranges it, arranged; see
+ * WalkthroughAutoArrange), so that the diagram selects and reveals its nodes on their final positions. Two
+ * selections in the same event would be batched by React into the last one only, which is another reason why the
+ * element selection waits.
  *
- * If a single selection holding the diagram and the elements turns out to give the same result in the running
- * application, replace the body of showStep with that one call and drop the pending state.
+ * Setting the selection only drives the Details view. The Explorer and the diagram select and reveal elements only
+ * when the selection is applied to their handles, as the workbench does for a selection that comes from outside
+ * (the URL or the omnibox): every view handle of every side panel, then the displayed representation.
  */
 export const useShowStep = (): ((step: GQLWalkthroughStep) => void) => {
   const { setSelection } = useSelection();
-  const { displayedRepresentationMetadata } = useWorkbench();
+  const { displayedRepresentationMetadata, getDisplayedRepresentationHandle, getWorkbenchPanelHandles } =
+    useWorkbench();
   const [pending, setPending] = useState<PendingElementSelection | null>(null);
+  const pendingDiagramReady = useDiagramReady(pending?.representationId ?? null);
 
   const displayedRepresentationId = displayedRepresentationMetadata?.id ?? null;
+
+  const selectElements = (elementIds: string[]) => {
+    const selection: Selection = { entries: elementIds.map((id) => ({ id })) };
+    setSelection(selection);
+    getWorkbenchPanelHandles().forEach((panelHandle) =>
+      panelHandle.getWorkbenchViewHandles().forEach((viewHandle) => viewHandle.applySelection?.(selection))
+    );
+    getDisplayedRepresentationHandle()?.applySelection?.(selection);
+  };
 
   useEffect(() => {
     if (!pending) {
       return undefined;
     }
-    const selectElements = () => {
-      setSelection({ entries: pending.elementIds.map((id) => ({ id })) });
+    const selectPendingElements = () => {
+      selectElements(pending.elementIds);
       setPending(null);
     };
-    if (displayedRepresentationId === pending.representationId) {
-      selectElements();
+    if (displayedRepresentationId === pending.representationId && pendingDiagramReady) {
+      selectPendingElements();
       return undefined;
     }
-    const timeout = setTimeout(selectElements, DIAGRAM_DISPLAY_TIMEOUT_MS);
+    const timeout = setTimeout(selectPendingElements, DIAGRAM_READY_TIMEOUT_MS);
     return () => clearTimeout(timeout);
-  }, [pending, displayedRepresentationId, setSelection]);
+  }, [pending, displayedRepresentationId, pendingDiagramReady]);
 
   return (step: GQLWalkthroughStep) => {
     const { representationId, selectedElementIds } = step;
@@ -68,7 +83,7 @@ export const useShowStep = (): ((step: GQLWalkthroughStep) => void) => {
         setPending({ representationId, elementIds: selectedElementIds });
       }
     } else if (selectedElementIds.length > 0) {
-      setSelection({ entries: selectedElementIds.map((id) => ({ id })) });
+      selectElements(selectedElementIds);
     }
   };
 };

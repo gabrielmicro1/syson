@@ -17,9 +17,10 @@ import {
   useArrangeAll,
   useLayoutConfigurations,
 } from '@eclipse-sirius/sirius-components-diagrams';
-import { ReactFlowState, useNodesInitialized, useStore } from '@xyflow/react';
+import { ReactFlowState, useNodesInitialized, useStore, useStoreApi } from '@xyflow/react';
 import { useContext, useEffect, useRef } from 'react';
 import { takeArrangeRequest } from './walkthroughArrangeRequests';
+import { setDiagramReady } from './walkthroughReadyDiagrams';
 import { setDiagramUnarranged } from './walkthroughUnarrangedDiagrams';
 
 /*
@@ -40,6 +41,14 @@ import { setDiagramUnarranged } from './walkthroughUnarrangedDiagrams';
  * Arranging must wait until that second event has been rendered: "Arrange all" passes the ELK result through the
  * Sirius layout, which ignores the computed position of every node that is still new and places it again by default.
  * Arranging the first, all-new state was tried and left the nodes of partsTreeView in a row.
+ *
+ * The diagram is reported ready only once the arranged nodes are in the React Flow store and the viewport has
+ * settled, not when arrangeAll resolves. arrangeAll hands its nodes to React Flow's setNodes, which queues them until
+ * the next render, so a selection applied as soon as it resolves is replaced by the arranged (unselected) nodes; this
+ * was observed on fanRoomView, where selectElements ran 3 ms after arrangeAll resolved and no node stayed selected.
+ * arrangeAll also starts an animated fit of the whole diagram; the diagram's reveal of the selection keeps the
+ * current zoom, so revealing during that animation left fanRoomView and operatingModesView zoomed in with some
+ * selected nodes outside the view.
  */
 
 /**
@@ -51,29 +60,83 @@ const neverLaidOutSelector = (state: ReactFlowState): boolean | null => {
 };
 
 interface FirstLook {
-  neverLaidOut: boolean;
-  requested: boolean;
+  arrange: boolean;
 }
+
+type StoreApi = ReturnType<typeof useStoreApi>;
+
+/**
+ * How long the viewport must stay still, after the arranged nodes are in the store, before the diagram is ready.
+ */
+const VIEWPORT_SETTLED_MS = 300;
+
+/**
+ * Calls onSettled once the arranged nodes are in the store (a node has left the position it had when this was
+ * called) and the viewport has then stayed still for VIEWPORT_SETTLED_MS, which lets the fit that arrangeAll starts
+ * finish. Returns a function that stops waiting.
+ */
+const whenArrangedAndSettled = (store: StoreApi, onSettled: () => void): (() => void) => {
+  const positionsBefore = new Map(store.getState().nodes.map((node) => [node.id, node.position]));
+  const aNodeMoved = () =>
+    store.getState().nodes.some((node) => {
+      const before = positionsBefore.get(node.id);
+      return !!before && (before.x !== node.position.x || before.y !== node.position.y);
+    });
+  let arranged = false;
+  let transform = store.getState().transform;
+  let timeout: ReturnType<typeof setTimeout> | null = null;
+  const restartTimeout = () => {
+    if (timeout) {
+      clearTimeout(timeout);
+    }
+    timeout = setTimeout(() => {
+      unsubscribe();
+      onSettled();
+    }, VIEWPORT_SETTLED_MS);
+  };
+  const unsubscribe = store.subscribe((state) => {
+    if (!arranged && aNodeMoved()) {
+      arranged = true;
+      transform = state.transform;
+      restartTimeout();
+    } else if (arranged && state.transform !== transform) {
+      transform = state.transform;
+      restartTimeout();
+    }
+  });
+  return () => {
+    unsubscribe();
+    if (timeout) {
+      clearTimeout(timeout);
+    }
+  };
+};
 
 /**
  * Arranges, once, a diagram that a walkthrough step has opened and that had never been laid out when it was displayed.
  *
  * It is contributed to the diagram toolbar so that it runs inside the diagram, where React Flow and "Arrange all"
- * are available; it renders nothing. On a read-only project it never arranges and reports the diagram as not
- * arranged instead, so that the walkthrough panel can say so.
+ * are available; it renders nothing. It reports the diagram as ready once its nodes are drawn and, when it arranges
+ * the diagram, arranged, so that the walkthrough selects the step's elements on their final positions. On a
+ * read-only project it never arranges and reports a never laid out diagram as not arranged instead, so that the
+ * walkthrough panel can say so.
  */
 export const WalkthroughAutoArrange = ({ diagramId }: DiagramToolbarActionProps) => {
   const { readOnly } = useContext<DiagramContextValue>(DiagramContext);
+  const store = useStoreApi();
   const neverLaidOut = useStore(neverLaidOutSelector);
   const nodesInitialized = useNodesInitialized();
   const { arrangeAll } = useArrangeAll();
   const { layoutConfigurations } = useLayoutConfigurations();
+  const layoutConfiguration = layoutConfigurations[0] ?? null;
   const firstLook = useRef<FirstLook | null>(null);
   const arrangeStarted = useRef<boolean>(false);
+  const stopWaiting = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     if (firstLook.current === null && neverLaidOut !== null) {
-      firstLook.current = { neverLaidOut, requested: takeArrangeRequest(diagramId) };
+      const requested = takeArrangeRequest(diagramId);
+      firstLook.current = { arrange: neverLaidOut && requested && !readOnly && layoutConfiguration !== null };
     }
     if (readOnly) {
       setDiagramUnarranged(diagramId, neverLaidOut === true);
@@ -81,21 +144,29 @@ export const WalkthroughAutoArrange = ({ diagramId }: DiagramToolbarActionProps)
   }, [diagramId, neverLaidOut, readOnly]);
 
   useEffect(() => {
-    const layoutConfiguration = layoutConfigurations[0];
-    if (
-      readOnly ||
-      neverLaidOut !== false ||
-      !nodesInitialized ||
-      arrangeStarted.current ||
-      !firstLook.current?.neverLaidOut ||
-      !firstLook.current.requested ||
-      !layoutConfiguration
-    ) {
+    if (!firstLook.current || !nodesInitialized) {
       return;
     }
-    arrangeStarted.current = true;
-    arrangeAll(layoutConfiguration.layoutOptions).catch(() => setDiagramUnarranged(diagramId, true));
-  }, [diagramId, nodesInitialized, neverLaidOut, readOnly]);
+    if (!firstLook.current.arrange) {
+      setDiagramReady(diagramId, true);
+    } else if (!arrangeStarted.current && neverLaidOut === false && layoutConfiguration) {
+      arrangeStarted.current = true;
+      const markReady = () => setDiagramReady(diagramId, true);
+      stopWaiting.current = whenArrangedAndSettled(store, markReady);
+      arrangeAll(layoutConfiguration.layoutOptions).catch(() => {
+        stopWaiting.current?.();
+        markReady();
+      });
+    }
+  }, [diagramId, nodesInitialized, neverLaidOut]);
+
+  useEffect(
+    () => () => {
+      stopWaiting.current?.();
+      setDiagramReady(diagramId, false);
+    },
+    [diagramId]
+  );
 
   return null;
 };

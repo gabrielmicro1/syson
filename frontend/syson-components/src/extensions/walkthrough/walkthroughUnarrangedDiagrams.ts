@@ -10,33 +10,14 @@
  * Contributors:
  *     micro1 - initial API and implementation
  *******************************************************************************/
-import { useSyncExternalStore } from 'react';
+import { createObservableIdSet } from './observableIdSet';
 
 /**
- * The diagrams known to have never been laid out, as reported by WalkthroughAutoArrange from inside the
- * diagram, so that the walkthrough panel can tell the reader to arrange them.
+ * The diagrams known to have never been laid out, as reported by WalkthroughAutoArrange from inside the diagram on a
+ * read-only project, so that the walkthrough panel can say that they cannot be arranged.
  */
-const unarrangedRepresentationIds = new Set<string>();
-const listeners = new Set<() => void>();
+const unarrangedDiagrams = createObservableIdSet();
 
-export const setDiagramUnarranged = (representationId: string, unarranged: boolean): void => {
-  if (unarranged === unarrangedRepresentationIds.has(representationId)) {
-    return;
-  }
-  if (unarranged) {
-    unarrangedRepresentationIds.add(representationId);
-  } else {
-    unarrangedRepresentationIds.delete(representationId);
-  }
-  listeners.forEach((listener) => listener());
-};
+export const setDiagramUnarranged = unarrangedDiagrams.setMember;
 
-const subscribe = (listener: () => void): (() => void) => {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-};
-
-export const useDiagramUnarranged = (representationId: string | null): boolean =>
-  useSyncExternalStore(subscribe, () => representationId !== null && unarrangedRepresentationIds.has(representationId));
+export const useDiagramUnarranged = unarrangedDiagrams.useMember;

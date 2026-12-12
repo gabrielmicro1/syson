@@ -210,9 +210,9 @@ export const WalkthroughView = forwardRef<WorkbenchViewHandle, WorkbenchViewComp
           {step ? (
             <>
               <WalkthroughStepText text={step.text} />
-              {diagramNotArranged ? (
+              {readOnly && diagramNotArranged ? (
                 <Typography variant="body2" className={classes.notArranged}>
-                  This diagram has not been arranged. Press "Arrange all" in the diagram toolbar.
+                  This diagram has not been arranged. It cannot be arranged in a read-only project.
                 </Typography>
               ) : null}
               {step.notFound.length > 0 ? (
