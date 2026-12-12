@@ -95,7 +95,7 @@ SYSML_OTS=/path/to/sysml-ots IMAGE=syson-benchmark:v2026.9.6-bp3 benchmark-patch
 
 Build the image before running `mvn clean verify` (or after it, with the `package` step again): `verify` starts with `clean`, and the image copies `target/syson-application-*.jar`. Clear the old `static` folder first so that bundles of earlier builds do not end up in the jar.
 
-Current image: `syson-benchmark:v2026.9.6-bp3`, id `sha256:63a9c970fe055f9b51cf402cac9127fb97e98146cc39f70a4a9eb465d01fd43b` (2026-12-12, branch head `ac127936`, frontend built with the clean environment below).
+Current image: `syson-benchmark:v2026.9.6-bp3`, id `sha256:75ce6efab811ec20f86f9f79525335632a7d3899af367974e640889dec0b058e` (2026-12-12, branch head `6dfc86e2`, frontend built with the clean environment below).
 
 ### Build-time environment values in the frontend bundle
 
