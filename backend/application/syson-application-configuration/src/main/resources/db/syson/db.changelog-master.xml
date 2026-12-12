@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Copyright (c) 2026 micro1. Licensed under the Eclipse Public License v2.0 (SPDX-License-Identifier: EPL-2.0). -->
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.9.xsd">
+    <!-- Sirius Web's schema first, since the SysON tables reference it. -->
+    <include file="db/db.changelog-master.xml" />
+    <include file="db/syson/walkthrough.changelog.xml" />
+</databaseChangeLog>
