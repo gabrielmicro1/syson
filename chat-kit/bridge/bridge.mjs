@@ -536,6 +536,32 @@ function panelCommand(project, text) {
   return true;
 }
 
+// The slash commands the panel lists when the engineer types "/": the panel's own, then the plugin's skills the engineer
+// can call (name, arguments and description from each SKILL.md). Skills that need a browser the panel has no access to are left out.
+const PANEL_ONLY_SKILLS = new Set(['syson-walkthrough']);
+function pluginCommands() {
+  if (!PLUGIN_DIR) return [];
+  let plugin = 'plugin';
+  try { plugin = JSON.parse(fs.readFileSync(path.join(PLUGIN_DIR, '.claude-plugin', 'plugin.json'), 'utf8')).name || plugin; } catch { /* default name */ }
+  const dir = path.join(PLUGIN_DIR, 'skills');
+  const out = [];
+  for (const name of fs.existsSync(dir) ? fs.readdirSync(dir).sort() : []) {
+    let text;
+    try { text = fs.readFileSync(path.join(dir, name, 'SKILL.md'), 'utf8'); } catch { continue; }
+    const head = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text.replace(/^﻿/, ''));
+    if (!head) continue;
+    const field = (k) => { const m = new RegExp(`^${k}:\\s*(.*)$`, 'm').exec(head[1]); return m ? m[1].trim().replace(/^["']|["']$/g, '') : ''; };
+    if (field('user-invocable') === 'false' || PANEL_ONLY_SKILLS.has(name)) continue;
+    out.push({ name: `${plugin}:${field('name') || name}`, args: field('argument-hint'), description: field('description') });
+  }
+  return out;
+}
+const COMMANDS = [
+  { name: 'new-model', args: '<name> [--no-task]', description: 'Make a new empty model: its folder, git, SysON project with live sync, and a task folder.' },
+  { name: 'fork-model', args: '<name> [<tag or commit>] [--no-task]', description: 'Copy the model of this project, at its latest version or the one given, with its history, into a new model to make new tasks from.' },
+  ...pluginCommands(),
+];
+
 // New models from the kit: their folders, tasks and live sync, without restarting the bridge.
 function reload() {
   for (const p of readMap()) {
@@ -571,6 +597,8 @@ http.createServer(async (req, res) => {
   try {
     if (req.method === 'GET' && url.pathname === '/health') {
       res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ ok: true, cwd: MAP[project] || CWD, mode: session(project).mode }));
+    } else if (req.method === 'GET' && url.pathname === '/commands') {
+      res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(COMMANDS));
     } else if (req.method === 'GET' && url.pathname === '/events') {
       const s = session(project);
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });

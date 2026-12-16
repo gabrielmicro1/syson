@@ -82,3 +82,11 @@ export interface ChatState {
 }
 
 export type ChatConnection = 'connecting' | 'connected' | 'offline';
+
+/** A command the engineer can type after "/": the panel's own (run by the bridge) or a skill of the plugin. */
+export interface SlashCommand {
+  name: string;
+  /** `<required>` and `[optional]` arguments, e.g. `<name> [<tag or commit>]`. */
+  args: string;
+  description: string;
+}

@@ -13,7 +13,14 @@
 
 import { useCallback, useEffect, useReducer, useState } from 'react';
 import { applyChatEvent, initialChatState } from './chatEvents';
-import { ChatBridgeEvent, ChatConnection, ChatMode, ChatState, PermissionDecision } from './ChatView.types';
+import {
+  ChatBridgeEvent,
+  ChatConnection,
+  ChatMode,
+  ChatState,
+  PermissionDecision,
+  SlashCommand,
+} from './ChatView.types';
 
 /**
  * The local bridge runs the Claude Code CLI of this computer. It listens on 127.0.0.1 only and accepts this page's
@@ -45,6 +52,8 @@ export interface UseChatBridgeValue {
   /** The address that opens a file of the model folder in a new tab. */
   fileUrl: (path: string) => string;
   bundleUrl: string;
+  /** The commands offered after "/": the panel's own and the plugin's skills. */
+  commands: SlashCommand[];
 }
 
 const reducer = (state: ChatState, event: ChatBridgeEvent): ChatState => applyChatEvent(state, event);
@@ -55,6 +64,7 @@ const reducer = (state: ChatState, event: ChatBridgeEvent): ChatState => applyCh
 export const useChatBridge = (editingContextId: string): UseChatBridgeValue => {
   const [state, dispatch] = useReducer(reducer, initialChatState);
   const [connection, setConnection] = useState<ChatConnection>('connecting');
+  const [commands, setCommands] = useState<SlashCommand[]>([]);
   const base = getBridgeUrl();
   const project = encodeURIComponent(editingContextId);
 
@@ -72,6 +82,15 @@ export const useChatBridge = (editingContextId: string): UseChatBridgeValue => {
     };
     return () => source.close();
   }, [base, project]);
+
+  useEffect(() => {
+    if (connection === 'connected') {
+      fetch(`${base}/commands?project=${project}`)
+        .then((response) => (response.ok ? (response.json() as Promise<SlashCommand[]>) : []))
+        .then((list) => setCommands(Array.isArray(list) ? list : []))
+        .catch(() => setCommands([]));
+    }
+  }, [base, project, connection]);
 
   const post = useCallback(
     (path: string, body?: object) =>
@@ -142,5 +161,5 @@ export const useChatBridge = (editingContextId: string): UseChatBridgeValue => {
 
   const bundleUrl = `${base}/bundle?project=${project}&token=${encodeURIComponent(state.fileToken)}`;
 
-  return { state, connection, send, stop, reset, answerPermission, setMode, upload, fileUrl, bundleUrl };
+  return { state, connection, send, stop, reset, answerPermission, setMode, upload, fileUrl, bundleUrl, commands };
 };

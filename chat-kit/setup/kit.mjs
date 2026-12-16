@@ -38,6 +38,9 @@ const TAR = path.join(KIT, 'syson-chat-image.tar');
 const BUILD = path.join(KIT, 'build', 'build.sh');
 
 const [command = 'help', ...rest] = process.argv.slice(2);
+// Run by the bridge for /new-model and /fork-model, this file outlives a bridge that stops meanwhile: writing to the
+// closed output must not stop it half-way (the model would be in SysON but not in the config).
+for (const s of [process.stdout, process.stderr]) s.on('error', () => {});
 const flag = (name) => rest.some((a) => a.replace(/^-+/, '').toLowerCase() === name);
 const value = (name) => { const i = rest.findIndex((a) => /^-/.test(a) && a.replace(/^-+/, '').toLowerCase() === name); return i >= 0 ? rest[i + 1] : undefined; };
 const CHECK = flag('check') || flag('dryrun') || flag('dry-run');
@@ -264,9 +267,15 @@ async function stopBridge() {
   for (let i = 0; i < 10 && (await answers(`${BRIDGE}/health`)); i++) await sleep(500);
 }
 
-function openBrowser(url) {
-  if (WIN) run('cmd', ['/c', 'start', '', url]);
-  else run(MAC ? 'open' : 'xdg-open', [url]);
+// SysON opens in the browser named in the config (`browser`: chrome, edge, firefox, or a program's path), else in the
+// computer's default one. Links inside SysON (the chat panel's included) open in the browser already in use.
+const BROWSERS = { chrome: [WIN ? 'chrome' : 'Google Chrome', 'google-chrome'], edge: [WIN ? 'msedge' : 'Microsoft Edge', 'microsoft-edge'], firefox: [WIN ? 'firefox' : 'Firefox', 'firefox'] };
+function openBrowser(url, cfg = readConfig()) {
+  const named = BROWSERS[String(cfg.browser || '').toLowerCase()];
+  if (cfg.browser && !named) run(cfg.browser, [url]);
+  else if (WIN) run('cmd', ['/c', 'start', '', ...(named ? [named[0]] : []), url]);
+  else if (MAC) run('open', [...(named ? ['-a', named[0]] : []), url]);
+  else run(named ? named[1] : 'xdg-open', [url]);
 }
 
 // ---------------------------------------------------------------- setup
@@ -367,6 +376,11 @@ async function setup() {
   }
   cfg.mode = cfg.mode || 'ask';
   cfg.extra = cfg.extra || [];
+  if (cfg.browser === undefined && !CHECK) {
+    const b = (await ask('Open SysON in which browser? chrome, edge, firefox (Enter = the computer\'s default):')).toLowerCase();
+    cfg.browser = BROWSERS[b] ? b : '';
+  }
+  ok(`browser: ${cfg.browser || "the computer's default"}`);
 
   step('[7/7] SysON project');
   if (CHECK) {
@@ -457,7 +471,8 @@ async function start() {
   step('[3/4] Chat bridge with live sync');
   await startBridge(cfg);
   step('[4/4] Opening SysON');
-  openBrowser(SYSON);
+  if (flag('no-browser')) skip('the browser (--no-browser)');
+  else openBrowser(SYSON, cfg);
 }
 
 async function stop() {

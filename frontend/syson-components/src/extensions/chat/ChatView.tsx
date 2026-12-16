@@ -22,6 +22,7 @@ import DoneIcon from '@mui/icons-material/Done';
 import DoneAllIcon from '@mui/icons-material/DoneAll';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
+import Paper from '@mui/material/Paper';
 import Button from '@mui/material/Button';
 import Link from '@mui/material/Link';
 import IconButton from '@mui/material/IconButton';
@@ -37,6 +38,7 @@ import { useShowStep } from '../walkthrough/useShowStep';
 import { useWalkthrough } from '../walkthrough/useWalkthrough';
 import { WalkthroughStepText } from '../walkthrough/WalkthroughStepText';
 import { ChatMode } from './ChatView.types';
+import { argumentHint, matchingCommands, typedCommand } from './slashCommands';
 import { getBridgeUrl, useChatBridge } from './useChatBridge';
 
 const useChatViewStyles = makeStyles()((theme: Theme) => ({
@@ -129,6 +131,50 @@ const useChatViewStyles = makeStyles()((theme: Theme) => ({
     display: 'flex',
     flexDirection: 'column',
     gap: theme.spacing(0.5),
+    position: 'relative',
+  },
+  commands: {
+    position: 'absolute',
+    bottom: '100%',
+    left: 0,
+    right: 0,
+    maxHeight: 260,
+    overflowY: 'auto',
+    zIndex: 2,
+    marginBottom: theme.spacing(0.5),
+  },
+  command: {
+    display: 'block',
+    padding: theme.spacing(0.5, 1),
+    cursor: 'pointer',
+  },
+  commandSelected: {
+    backgroundColor: theme.palette.action.selected,
+  },
+  commandName: {
+    fontFamily: 'monospace',
+    fontWeight: 600,
+  },
+  commandArgs: {
+    fontFamily: 'monospace',
+    color: theme.palette.text.secondary,
+    marginLeft: theme.spacing(1),
+  },
+  commandDescription: {
+    display: 'block',
+    color: theme.palette.text.secondary,
+    whiteSpace: 'nowrap',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+  },
+  hint: {
+    fontFamily: 'monospace',
+    color: theme.palette.text.secondary,
+    wordBreak: 'break-word',
+  },
+  hintCurrent: {
+    color: theme.palette.text.primary,
+    fontWeight: 700,
   },
   actions: {
     display: 'flex',
@@ -188,8 +234,18 @@ export const ChatView = forwardRef<WorkbenchViewHandle, WorkbenchViewComponentPr
 
     useImperativeHandle(ref, () => ({ id, getWorkbenchViewConfiguration: () => ({}), applySelection: null }), [id]);
 
-    const { state, connection, send, stop, reset, answerPermission, setMode, upload, fileUrl, bundleUrl } =
+    const { state, connection, send, stop, reset, answerPermission, setMode, upload, fileUrl, bundleUrl, commands } =
       useChatBridge(editingContextId);
+    // Typing "/" lists the commands; once one is typed, the line above the box shows its arguments.
+    const [selected, setSelected] = useState<number>(0);
+    const [menuClosedFor, setMenuClosedFor] = useState<string | null>(null);
+    const offered = menuClosedFor === input ? [] : matchingCommands(input, commands);
+    const chosen = typedCommand(input, commands);
+    const hint = chosen ? argumentHint(input, chosen) : null;
+    const pick = (name: string) => {
+      setInput(`/${name} `);
+      setSelected(0);
+    };
     const fileInputRef = useRef<HTMLInputElement | null>(null);
 
     // An attached file is saved in the model folder; the message names it so Claude reads it.
@@ -229,6 +285,24 @@ export const ChatView = forwardRef<WorkbenchViewHandle, WorkbenchViewComponentPr
     };
 
     const onKeyDown = (event: React.KeyboardEvent) => {
+      if (offered.length > 0) {
+        const at = Math.min(selected, offered.length - 1);
+        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+          event.preventDefault();
+          setSelected((at + (event.key === 'ArrowDown' ? 1 : offered.length - 1)) % offered.length);
+          return;
+        }
+        if (event.key === 'Tab' || (event.key === 'Enter' && !event.shiftKey)) {
+          event.preventDefault();
+          pick(offered[at]?.name ?? '');
+          return;
+        }
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          setMenuClosedFor(input);
+          return;
+        }
+      }
       if (event.key === 'Enter' && !event.shiftKey) {
         event.preventDefault();
         submit();
@@ -431,6 +505,47 @@ export const ChatView = forwardRef<WorkbenchViewHandle, WorkbenchViewComponentPr
               ) : null}
             </div>
             <div className={classes.composer}>
+              {offered.length > 0 ? (
+                <Paper elevation={4} className={classes.commands} role="listbox" aria-label="Commands">
+                  {offered.map((command, index) => (
+                    <div
+                      key={command.name}
+                      role="option"
+                      aria-selected={index === Math.min(selected, offered.length - 1)}
+                      className={cx(
+                        classes.command,
+                        index === Math.min(selected, offered.length - 1) && classes.commandSelected
+                      )}
+                      onMouseEnter={() => setSelected(index)}
+                      onMouseDown={(event) => {
+                        event.preventDefault();
+                        pick(command.name);
+                      }}>
+                      <Typography variant="body2" component="span" className={classes.commandName}>
+                        /{command.name}
+                      </Typography>
+                      <Typography variant="caption" component="span" className={classes.commandArgs}>
+                        {command.args}
+                      </Typography>
+                      <Typography variant="caption" className={classes.commandDescription} title={command.description}>
+                        {command.description}
+                      </Typography>
+                    </div>
+                  ))}
+                </Paper>
+              ) : null}
+              {chosen && hint && offered.length === 0 ? (
+                <Typography variant="caption" className={classes.hint} aria-label="Command arguments">
+                  /{chosen.name}
+                  {hint.parts.map((part, index) => (
+                    <span key={part} className={index === hint.current ? classes.hintCurrent : undefined}>
+                      {' '}
+                      {part}
+                    </span>
+                  ))}
+                  {hint.current === -1 ? ' (Enter to send)' : ''}
+                </Typography>
+              ) : null}
               <TextField
                 multiline
                 minRows={2}
@@ -439,7 +554,10 @@ export const ChatView = forwardRef<WorkbenchViewHandle, WorkbenchViewComponentPr
                 placeholder="Ask about this model"
                 value={input}
                 disabled={connection !== 'connected'}
-                onChange={(event) => setInput(event.target.value)}
+                onChange={(event) => {
+                  setInput(event.target.value);
+                  setSelected(0);
+                }}
                 onKeyDown={onKeyDown}
                 inputProps={{ 'aria-label': 'Message' }}
               />
