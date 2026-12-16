@@ -1,0 +1,7 @@
+# Project settings read by the plugin tools. Language is the one the engineer is spoken to in; files stay in English.
+language: English
+models:
+  my_model:
+    file: models/my_model/MyModel.sysml
+    package: MyModel
+    system_usage:

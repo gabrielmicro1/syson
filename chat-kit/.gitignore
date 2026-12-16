@@ -1,0 +1,16 @@
+# What each computer writes while running: settings, chat sessions, sync snapshots, logs.
+syson-chat.config.json
+syson-chat-image.tar
+bridge/sessions*.json
+bridge/sync-state/
+bridge/map.json
+bridge/mcp.json
+bridge/mcp-config/
+bridge/*.log
+bridge/bridge.pid
+build/logs/
+build/build.env
+__pycache__/
+
+# The plugin's own CLAUDE.md template is part of it (the repository ignores CLAUDE.md files elsewhere).
+!sysml-plugin/plugins/core/templates/CLAUDE.md

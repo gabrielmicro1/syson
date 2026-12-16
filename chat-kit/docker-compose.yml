@@ -1,0 +1,24 @@
+# SysON with the chat panel, on this computer only (port 8081). IMAGE comes from syson-chat.config.json.
+services:
+  database:
+    image: postgres:15
+    environment:
+      POSTGRES_DB: postgres
+      POSTGRES_USER: username
+      POSTGRES_PASSWORD: password
+    volumes:
+      - pgdata:/var/lib/postgresql/data   # SysON's projects: kept across restarts and updates
+  app:
+    image: "${IMAGE:-ghcr.io/gabrielmicro1/syson-benchmark:v2026.9.6-bp3}"   # IMAGE=syson-chat:local for the Chat panel build
+    ports:
+      - "127.0.0.1:8081:8080"   # this computer only: SysON has no login
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://database/postgres
+      SPRING_DATASOURCE_USERNAME: username
+      SPRING_DATASOURCE_PASSWORD: password
+      SERVER_PORT: 8080
+      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=60"
+    depends_on:
+      - database
+volumes:
+  pgdata:

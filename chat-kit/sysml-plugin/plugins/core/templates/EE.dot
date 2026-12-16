@@ -1,0 +1,4 @@
+// E/E architecture. New modules: filled. Reused: plain. Outside scope: dashed.
+graph EE {
+  node [shape=box];
+}
