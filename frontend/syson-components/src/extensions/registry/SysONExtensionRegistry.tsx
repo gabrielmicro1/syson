@@ -55,6 +55,7 @@ import {
   navigationBarMenuIconExtensionPoint,
 } from '@eclipse-sirius/sirius-web-application';
 import QuestionMarkOutlinedIcon from '@mui/icons-material/QuestionMarkOutlined';
+import ChatOutlinedIcon from '@mui/icons-material/ChatOutlined';
 import TourOutlinedIcon from '@mui/icons-material/TourOutlined';
 import { Edge, Node, useStoreApi } from '@xyflow/react';
 import { SysMLImportedPackageNodePaletteAppearanceSection } from '../../nodes/imported_package/SysMLImportedPackageNodePaletteAppearanceSection';
@@ -80,6 +81,7 @@ import { RotateNodeToolOverriddenContribution } from '../rotateNodeTool/RotateNo
 import { SysONDiagramPanelMenu } from '../SysONDiagramPanelMenu';
 import { WalkthroughAutoArrange } from '../walkthrough/WalkthroughAutoArrange';
 import { WalkthroughStepFit } from '../walkthrough/WalkthroughStepFit';
+import { ChatView } from '../chat/ChatView';
 import { WalkthroughView } from '../walkthrough/WalkthroughView';
 
 const sysONExtensionRegistry: ExtensionRegistry = new ExtensionRegistry();
@@ -126,6 +128,12 @@ const workbenchViewContributions: WorkbenchViewContribution[] = [
     title: 'Walkthrough',
     icon: <TourOutlinedIcon />,
     component: WalkthroughView,
+  },
+  {
+    id: 'chat',
+    title: 'SysML Co-pilot',
+    icon: <ChatOutlinedIcon />,
+    component: ChatView,
   },
 ];
 sysONExtensionRegistry.putData<WorkbenchViewContribution[]>(workbenchViewContributionExtensionPoint, {

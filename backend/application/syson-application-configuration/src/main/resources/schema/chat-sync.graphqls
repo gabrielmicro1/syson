@@ -1,0 +1,13 @@
+extend type EditingContext {
+  chatSyncIndex: [ChatSyncEntry!]!
+  chatSyncText(elementId: ID!): String
+}
+
+type ChatSyncEntry {
+  id: ID!
+  kind: String!
+  name: String!
+  qualifiedName: String!
+  ownerId: String!
+  signature: String!
+}
