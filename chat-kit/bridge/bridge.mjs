@@ -28,11 +28,28 @@ const PORT = Number(opt('port', '8090'));
 const ORIGINS = opt('origin', 'http://localhost:8081,http://127.0.0.1:8081').split(',');
 const CWD = opt('cwd', process.cwd());
 const PLUGIN_DIR = opt('plugin-dir', null);
-const MAP = opt('map', null) ? JSON.parse(fs.readFileSync(opt('map'), 'utf8')) : {};
+// projects.json: { "<project>": "<folder>" } or { "<project>": { "folder": ..., "task": ... } }. Read again on POST /reload.
+const MAP = {};
+const TASKS = {};
+function readMap() {
+  if (!opt('map', null) || !fs.existsSync(opt('map'))) return [];
+  const m = JSON.parse(fs.readFileSync(opt('map'), 'utf8').replace(/^﻿/, ''));
+  for (const [p, v] of Object.entries(m)) {
+    MAP[p] = typeof v === 'string' ? v : v.folder;
+    if (typeof v === 'object' && v.task) TASKS[p] = path.resolve(v.task); else delete TASKS[p];
+  }
+  return Object.keys(m);
+}
+readMap();
 const CLAUDE = opt('claude', 'claude');
 // The workspace holds models/<model>/ and tasks/<task>/; the task bundle (prompt, inputs, rubric, scenarios) is optional.
 const ROOT = path.resolve(opt('root', path.join(CWD, '..', '..')));
-const TASK = opt('task', null) ? path.resolve(opt('task')) : null;
+const TASK = opt('task', null) ? path.resolve(opt('task')) : null;   // the task of the main model (--cwd)
+// The SysON project of the main model (--cwd). A SysON project that is neither it nor in the map has no model folder:
+// its panel gets no Claude (which would work in the main model's folder), only a note on /new-model.
+const MAIN = opt('project', null);
+const known = (project) => !MAIN || project === MAIN || Boolean(MAP[project]) || !/^[0-9a-f-]{36}$/.test(project);
+const taskOf = (project) => (MAP[project] ? TASKS[project] || null : TASK);
 const rel = (p) => path.relative(ROOT, p).split(path.sep).join('/');
 const STATE = path.join(here, 'sessions.json');
 const SYSON_URL = opt('syson', 'http://localhost:8081');
@@ -94,7 +111,7 @@ function git(cwd, ...args) {
   return execFileSync('git', args, { cwd, encoding: 'utf8', windowsHide: true }).trim();
 }
 function commitTurn(s, cwd) {
-  for (const dir of [cwd, TASK].filter((d) => d && fs.existsSync(path.join(d, '.git')))) {
+  for (const dir of [cwd, taskOf(s.id)].filter((d) => d && fs.existsSync(path.join(d, '.git')))) {
     try {
       git(dir, 'add', '-A');
       const files = git(dir, 'diff', '--cached', '--name-only').split('\n').filter(Boolean);
@@ -286,6 +303,7 @@ function emit(s, ev, keep = true) {
 
 function start(project, s) {
   const cwd = MAP[project] || CWD;
+  const TASK = taskOf(project);
   s.cwd = cwd;
   const a = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
     ...MODES[s.mode].flags, '--allowedTools', MODES[s.mode].tools.join(','), '--append-system-prompt',
@@ -385,9 +403,10 @@ function onLine(s, line) {
   }
 }
 
-function links() {
-  const review = TASK && path.join(TASK, 'reviews', 'task_review.html');
-  return { bundle: !!TASK, taskReview: review && fs.existsSync(review) ? rel(review) : null };
+function links(project) {
+  const task = taskOf(project);
+  const review = task && path.join(task, 'reviews', 'task_review.html');
+  return { bundle: !!task, taskReview: review && fs.existsSync(review) ? rel(review) : null };
 }
 
 function preview(tool, input) {
@@ -444,6 +463,15 @@ function summarize(input) {
 function send(project, text) {
   const s = session(project);
   if (s.busy) return false;
+  if (!known(project)) {
+    const id = crypto.randomUUID();
+    emit(s, { kind: 'user', id, text });
+    emit(s, { kind: 'received', id });
+    emit(s, { kind: 'text', text: 'This SysON project has no model folder on this computer, so the chat does not work on it. ' +
+      'Make a model with `/new-model <name>` (or `/fork-model` from another model\'s project), then open its project.' });
+    emit(s, { kind: 'done', seconds: 0, denied: [] });
+    return true;
+  }
   const proc = s.proc || start(project, s);
   s.busy = true;
   s.lastUser = text;
@@ -455,6 +483,66 @@ function send(project, text) {
   emit(s, { kind: 'status', state: 'running' }, false);
   proc.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text }] } }) + '\n');
   return true;
+}
+
+// Panel commands the bridge runs itself, without Claude: they make a model folder and its SysON project with the kit.
+//   /new-model <name> [--no-task]                 a model from scratch
+//   /fork-model <name> [<tag or commit>] [--no-task]   a copy of the model of the open project, at its latest version or the one given
+const KIT = path.join(here, '..', 'setup', 'kit.mjs');
+const PANEL_COMMAND = /^\/(new-model|fork-model)\b(.*)$/s;
+const USAGE = {
+  'new-model': 'Usage: `/new-model <name>` makes a new empty model, its SysON project and a task folder (add `--no-task` to skip it).',
+  'fork-model': 'Usage: `/fork-model <name> [<tag or commit>]` copies the model of this project, at its latest version or the one given, ' +
+    'with its git history, into a new model with its own SysON project and task folder (add `--no-task` to skip it).',
+};
+function panelCommand(project, text) {
+  const m = PANEL_COMMAND.exec(text.trim());
+  if (!m) return null;
+  const s = session(project);
+  if (s.busy) return false;
+  const [cmd, words] = [m[1], m[2].trim().split(/\s+/).filter(Boolean)];
+  const noTask = words.includes('--no-task');
+  const [name, ref, ...more] = words.filter((w) => w !== '--no-task');
+  const id = crypto.randomUUID();
+  emit(s, { kind: 'user', id, text });
+  emit(s, { kind: 'received', id });
+  const finish = (ev) => { if (ev) emit(s, ev); emit(s, { kind: 'done', seconds: 0, denied: [] }); emit(s, { kind: 'status', state: 'idle' }, false); s.busy = false; };
+  if (!name || more.length || (cmd === 'new-model' && ref)) { finish({ kind: 'text', text: USAGE[cmd] }); return true; }
+  if (cmd === 'fork-model' && !known(project)) { finish({ kind: 'text', text: 'This SysON project has no model folder to fork: run `/fork-model` from the project of the model you want to copy.' }); return true; }
+  const args = [KIT, cmd === 'new-model' ? 'new' : 'fork', '--name', name, noTask ? '--no-task' : '--task', '--no-browser'];
+  if (cmd === 'fork-model') args.push('--from', s.cwd || MAP[project] || CWD, '--ref', ref || 'HEAD');
+  s.busy = true;
+  emit(s, { kind: 'status', state: 'running' }, false);
+  emit(s, { kind: 'tool', name: 'Kit', detail: cmd === 'new-model' ? `new model ${name}` : `fork of ${path.basename(s.cwd || CWD)} at ${ref || 'its latest version'} as ${name}` });
+  const out = [];
+  const child = spawn(process.execPath, args, { cwd: path.dirname(KIT), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  for (const stream of [child.stdout, child.stderr]) {
+    createInterface({ input: stream }).on('line', (raw) => {
+      const line = raw.replace(/\x1b\[[0-9;]*m/g, '').trim();
+      if (!line) return;
+      out.push(line);
+      if (/^(ok|importing|fork:|model:|task folder)/.test(line)) emit(s, { kind: 'tool', name: 'Kit', detail: line.replace(/^ok\s+/, '') });
+    });
+  }
+  child.on('error', (e) => finish({ kind: 'error', text: `Could not run the kit: ${e.message}` }));
+  child.on('close', (code) => {
+    const result = out.filter((l) => l.startsWith('RESULT ')).map((l) => JSON.parse(l.slice(7))).pop();
+    if (code !== 0 || !result) { finish({ kind: 'error', text: out.filter((l) => !/^(ok|importing|Container|waiting|warning|note)/.test(l)).pop() || `The kit stopped (exit ${code}).` }); return; }
+    reload();
+    finish({ kind: 'text', text: `${cmd === 'new-model' ? 'New model' : 'Fork'} **${name}** is ready: \`${rel(result.folder)}\`` +
+      (result.task ? `, task folder \`${rel(result.task)}\`` : '') + (result.ref ? `, from version ${result.ref.slice(0, 8)} (git tag \`baseline\`)` : ', git tag `baseline`') +
+      `.\n\n[Open it in SysON](${SYSON_URL}/projects/${result.projectId}/edit): this panel then works on it, with its own conversation and live sync.` });
+  });
+  return true;
+}
+
+// New models from the kit: their folders, tasks and live sync, without restarting the bridge.
+function reload() {
+  for (const p of readMap()) {
+    SYNC.add(p);
+    const s = session(p);
+    s.cwd = MAP[p];
+  }
 }
 
 function stop(project) {
@@ -486,17 +574,23 @@ http.createServer(async (req, res) => {
     } else if (req.method === 'GET' && url.pathname === '/events') {
       const s = session(project);
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
-      res.write(`data: ${JSON.stringify({ kind: 'history', events: s.history, busy: s.busy, mode: s.mode, fileToken: FILE_TOKEN, links: links() })}\n\n`);
+      res.write(`data: ${JSON.stringify({ kind: 'history', events: s.history, busy: s.busy, mode: s.mode, fileToken: FILE_TOKEN, links: links(project) })}\n\n`);
       s.clients.add(res);
       // The SysON page opened the panel: have Claude Code running before the first message.
-      if (origin && !s.proc) start(project, s);
+      if (origin && !s.proc && known(project)) start(project, s);
       const ping = setInterval(() => res.write(': ping\n\n'), 20000);
       req.on('close', () => { clearInterval(ping); s.clients.delete(res); });
     } else if (req.method === 'POST' && url.pathname === '/message') {
       if (!origin) { res.writeHead(403).end(); return; }
       const { text } = await body(req);
       if (!text || !String(text).trim()) { res.writeHead(400).end(); return; }
-      res.writeHead(send(project, String(text)) ? 202 : 409).end();
+      const handled = panelCommand(project, String(text));
+      res.writeHead((handled ?? send(project, String(text))) ? 202 : 409).end();
+    } else if (req.method === 'POST' && url.pathname === '/reload') {
+      // From the kit on this computer only: a web page always sends an Origin.
+      if (origin) { res.writeHead(403).end(); return; }
+      reload();
+      res.writeHead(204).end();
     } else if (req.method === 'POST' && url.pathname === '/permission') {
       if (!origin) { res.writeHead(403).end(); return; }
       const { id, decision } = await body(req);
@@ -521,7 +615,7 @@ http.createServer(async (req, res) => {
       fs.createReadStream(full).pipe(res);
     } else if (req.method === 'GET' && url.pathname === '/bundle') {
       if (url.searchParams.get('token') !== FILE_TOKEN) { res.writeHead(404).end(); return; }
-      const { name, entries } = bundleEntries(MAP[project] || CWD, TASK, ROOT);
+      const { name, entries } = bundleEntries(MAP[project] || CWD, taskOf(project), ROOT);
       res.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename="${name}_bundle.zip"`, 'Cache-Control': 'no-store' }).end(zip(entries));
     } else if (req.method === 'POST' && url.pathname === '/upload') {
       // Raw file body, at most 50 MB, saved under attachments/ in the model folder.
@@ -545,7 +639,7 @@ http.createServer(async (req, res) => {
       if (!origin) { res.writeHead(403).end(); return; }
       const s = session(project); if (s.proc) s.proc.kill();
       s.sessionId = null; s.history = []; delete saved[project]; save();
-      emit(s, { kind: 'history', events: [], busy: false, mode: s.mode, fileToken: FILE_TOKEN, links: links() }, false);
+      emit(s, { kind: 'history', events: [], busy: false, mode: s.mode, fileToken: FILE_TOKEN, links: links(project) }, false);
       res.writeHead(202).end();
     } else {
       res.writeHead(404).end();
@@ -556,7 +650,7 @@ http.createServer(async (req, res) => {
 }).listen(PORT, '127.0.0.1', () => {
   console.log(`SysON chat bridge on http://127.0.0.1:${PORT}, cwd ${CWD}, origins ${ORIGINS.join(' ')}`);
   // Warm start: the conversations of SysON projects (their id is a UUID) get Claude Code started now, not at their first message.
-  for (const project of Object.keys(saved).filter((p) => /^[0-9a-f-]{36}$/.test(p) && saved[p].sessionId)) start(project, session(project));
+  for (const project of Object.keys(saved).filter((p) => /^[0-9a-f-]{36}$/.test(p) && saved[p].sessionId && known(p))) start(project, session(project));
 });
 
 for (const p of SYNC) session(p);   // mapped projects are synced even before their chat opens

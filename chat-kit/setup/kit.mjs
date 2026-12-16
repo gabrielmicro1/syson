@@ -5,11 +5,15 @@
 //   stop      stops the bridge and the SysON containers (projects are kept)
 //   update    pulls the kit, gets a newer SysON image, restarts                               (--check, --rebuild)
 //   reimport  rebuilds the SysON projects from the .sysml files (diagram layout and walkthroughs are lost)  (--yes)
+//   new       a new model from scratch: folder, empty .sysml, git tagged baseline, SysON project, task folder
+//   fork      a copy of a model (its latest version or a tag/commit), with its git history, to make new tasks from it
+//             (--name <name>, --task / --no-task, --no-browser; fork: --from <model folder>, --ref <tag or commit>)
+//             The chat panel runs them as /new-model and /fork-model.
 // Everything stays on this computer: SysON answers on 127.0.0.1:8081 and the bridge on 127.0.0.1:8090.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import readline from 'node:readline/promises';
+import readline from 'node:readline';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
@@ -35,6 +39,7 @@ const BUILD = path.join(KIT, 'build', 'build.sh');
 
 const [command = 'help', ...rest] = process.argv.slice(2);
 const flag = (name) => rest.some((a) => a.replace(/^-+/, '').toLowerCase() === name);
+const value = (name) => { const i = rest.findIndex((a) => /^-/.test(a) && a.replace(/^-+/, '').toLowerCase() === name); return i >= 0 ? rest[i + 1] : undefined; };
 const CHECK = flag('check') || flag('dryrun') || flag('dry-run');
 
 // ---------------------------------------------------------------- small helpers
@@ -66,9 +71,23 @@ function refreshPath() {
   if (r.ok && r.out) process.env.Path = r.out;
 }
 
+// One reader for all questions: answers may also come piped, several lines at once.
+let input = null;
+const pending = [];
+const waiting = [];
+function nextLine() {
+  if (!input) {
+    input = readline.createInterface({ input: process.stdin });
+    input.on('line', (l) => { const w = waiting.shift(); if (w) w(l); else pending.push(l); });
+    input.on('close', () => { input.closed = true; waiting.splice(0).forEach((w) => w('')); });
+  }
+  if (pending.length) return Promise.resolve(pending.shift());
+  if (input.closed) return Promise.resolve('');
+  return new Promise((r) => waiting.push(r));
+}
 async function ask(question) {
-  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
-  try { return (await rl.question(`      ${question} `)).trim().replace(/^["']|["']$/g, ''); } finally { rl.close(); }
+  process.stdout.write(`      ${question} `);
+  return (await nextLine()).trim().replace(/^["']|["']$/g, '');
 }
 const yes = async (question) => /^(y|yes|s|si|sí)$/i.test(await ask(`${question} [y/N]`));
 
@@ -210,6 +229,7 @@ function bridgeArgs(cfg) {
   const args = [path.join(KIT, 'bridge', 'bridge.mjs'), '--mode', cfg.mode || 'ask', '--cwd', cfg.model,
     '--plugin-dir', cfg.plugin, '--sysml-mcp', path.join(cfg.opensysml, SYSML_MCP), '--python', PYTHON,
     '--map', path.join(KIT, 'bridge', 'map.json')];
+  if (cfg.project) args.push('--project', cfg.project);
   if (cfg.task) args.push('--task', cfg.task);
   if (cfg.workspace) args.push('--root', cfg.workspace);
   if (sync.length) args.push('--sync', sync.join(','));
@@ -218,7 +238,7 @@ function bridgeArgs(cfg) {
 
 function writeMap(cfg) {
   const map = {};
-  for (const e of cfg.extra || []) if (e && e.project && e.folder) map[e.project] = e.folder;
+  for (const e of cfg.extra || []) if (e && e.project && e.folder) map[e.project] = e.task ? { folder: e.folder, task: e.task } : e.folder;
   fs.writeFileSync(path.join(KIT, 'bridge', 'map.json'), JSON.stringify(map, null, 1));
 }
 
@@ -527,6 +547,108 @@ async function reimport() {
   say('Done.');
 }
 
+// ---------------------------------------------------------------- new, fork: more models
+// Every model has its own folder, git repository, SysON project, live sync and conversation. The main one is `model` in
+// the config; the others are in `extra`. In SysON, opening a model's project opens its conversation in the panel.
+// The chat panel runs these two as /new-model and /fork-model (the bridge calls this file with --no-browser).
+const same = (a, b) => Boolean(a && b) && path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
+const allModels = (cfg) => [{ folder: cfg.model, project: cfg.project, projectId: cfg.projectId, task: cfg.task },
+  ...(cfg.extra || []).filter((e) => e && e.folder)];
+
+// Where new models and tasks go: next to the main model's folder, and next to its task (or <workspace>/tasks).
+const modelsDir = (cfg) => path.dirname(path.resolve(cfg.model));
+const tasksDir = (cfg) => (cfg.task ? path.dirname(path.resolve(cfg.task)) : path.join(cfg.workspace || path.dirname(modelsDir(cfg)), 'tasks'));
+
+async function newName(cfg, question) {
+  let name = value('name');
+  for (;;) {
+    if (!name) name = await ask(question);
+    if (!name) fail('No name given.');
+    const why = !/^[A-Za-z][\w-]*$/.test(name) ? 'a name starts with a letter and has letters, digits, _ or - only'
+      : fs.existsSync(path.join(modelsDir(cfg), name)) ? `there is already a model ${name} (${path.join(modelsDir(cfg), name)})`
+        : fs.existsSync(path.join(tasksDir(cfg), name)) && !flag('no-task') ? `there is already a task folder ${name} (${path.join(tasksDir(cfg), name)})`
+          : null;
+    if (!why) return name;
+    if (value('name')) fail(`Choose another name: ${why}.`);
+    say(`      ${why}`);
+    name = null;
+  }
+}
+
+async function newTask(cfg, name) {
+  const want = flag('no-task') ? false : flag('task') ? true : !/^n/i.test(await ask('A task folder for it too (prompt, inputs, rubric)? [Y/n]'));
+  if (!want) return undefined;
+  const task = path.join(tasksDir(cfg), name);
+  fs.mkdirSync(path.join(task, 'inputs'), { recursive: true });
+  ok(`task folder: ${task}`);
+  return task;
+}
+
+function commitAll(folder, message) {
+  git(folder, 'add', '-A');
+  return git(folder, '-c', 'user.name=SysON chat', '-c', 'user.email=syson-chat@localhost', 'commit', '-q', '-m', message).ok;
+}
+
+// The last steps of new and fork: a SysON project for the folder, the model added to the config, the bridge told.
+async function adopt(cfg, folder, task, extra = {}) {
+  if (!(await dockerRunning(true))) fail('Docker is not running.');
+  await startSyson(cfg);
+  const ids = importProject(folder);
+  cfg.extra = [...(cfg.extra || []).filter((e) => e && !same(e.folder, folder)),
+    { folder, project: ids.editingContext, projectId: ids.project, ...(task ? { task } : {}) }];
+  saveConfig(cfg);
+  writeMap(cfg);
+  // A running bridge adds the model now (live sync, its own conversation); a stopped one at its next start.
+  const told = await fetch(`${BRIDGE}/reload`, { method: 'POST', signal: AbortSignal.timeout(5000) }).then((r) => r.ok, () => false);
+  const url = `${SYSON}/projects/${ids.project}/edit`;
+  say(`Ready: ${folder}. ${told ? 'Open its project in SysON to chat about it.' : 'The chat panel gets it at the next start.'}`);
+  if (!flag('no-browser')) openBrowser(url);
+  say(`RESULT ${JSON.stringify({ folder, task: task || null, project: ids.editingContext, projectId: ids.project, url, ...extra })}`);
+}
+
+async function newModel() {
+  const cfg = readConfig();
+  if (!cfg.model) fail('No syson-chat.config.json: run setup first.');
+  const name = await newName(cfg, 'Name of the new model (letters, digits, _ or -):');
+  const folder = path.join(modelsDir(cfg), name);
+  const pkg = name.split(/[-_]/).map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join('');
+  fs.mkdirSync(folder, { recursive: true });
+  fs.writeFileSync(path.join(folder, `${name}.sysml`), `package ${pkg} {\n}\n`);
+  git(folder, 'init', '-q');
+  commitAll(folder, 'New model');
+  git(folder, 'tag', 'baseline');
+  ok(`model: ${path.join(folder, `${name}.sysml`)} (git, tagged baseline)`);
+  await adopt(cfg, folder, await newTask(cfg, name));
+}
+
+async function forkModel() {
+  const cfg = readConfig();
+  if (!cfg.model) fail('No syson-chat.config.json: run setup first.');
+  const models = allModels(cfg);
+  let from = value('from');
+  if (!from) {
+    say('Models:');
+    models.forEach((m, i) => say(`  ${i + 1}  ${path.basename(m.folder)}   ${m.folder}`));
+    const n = Number((await ask(`Fork which one? [1-${models.length}, Enter = 1]`)) || 1);
+    if (!models[n - 1]) fail('No such model.');
+    from = models[n - 1].folder;
+  }
+  from = path.resolve(from);
+  if (!git(from, 'rev-parse', '--git-dir').ok) fail(`${from} is not a git repository.`);
+  if (git(from, 'status', '--porcelain').out) say('      note: changes not committed in the source are not in the fork');
+  const ref = value('ref') || (await ask('Version to fork: a tag or commit (Enter = the latest):')) || 'HEAD';
+  const sha = git(from, 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`);
+  if (!sha.ok) fail(`No version ${ref} in ${path.basename(from)} (git tag lists the tags).`);
+  const name = await newName(cfg, 'Name of the fork (letters, digits, _ or -):');
+  const folder = path.join(modelsDir(cfg), name);
+  // A clone keeps the history; its remote "source" is the model it came from, and the tag "baseline" marks the fork point.
+  if (!run('git', ['clone', '-q', '--origin', 'source', from, folder]).ok) fail(`Could not copy ${from}.`);
+  git(folder, 'reset', '-q', '--hard', sha.out);
+  git(folder, 'tag', '-f', 'baseline', sha.out);
+  ok(`fork: ${folder} from ${path.basename(from)} at ${sha.out.slice(0, 8)} (tagged baseline)`);
+  await adopt(cfg, folder, await newTask(cfg, name), { ref: sha.out });
+}
+
 // ---------------------------------------------------------------- desktop shortcut (Windows)
 function shortcut() {
   if (!WIN) return;
@@ -539,9 +661,9 @@ function shortcut() {
 }
 
 // ----------------------------------------------------------------
-const COMMANDS = { setup, start, stop, update, reimport };
+const COMMANDS = { setup, start, stop, update, reimport, new: newModel, fork: forkModel };
 if (!COMMANDS[command]) {
-  say('Usage: node setup/kit.mjs setup|start|stop|update|reimport [--check] [--dry-run] [--rebuild] [--yes]');
+  say('Usage: node setup/kit.mjs setup|start|stop|update|reimport|new|fork [options]: see the top of this file.');
   process.exit(command === 'help' ? 0 : 1);
 }
 try {
@@ -549,4 +671,6 @@ try {
 } catch (e) {
   say(); say(color(31, e instanceof Stop ? e.message : e.stack || String(e)));
   process.exitCode = 1;
+} finally {
+  input?.close();
 }

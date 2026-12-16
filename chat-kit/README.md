@@ -24,7 +24,7 @@ How the pieces fit is in [ARCHITECTURE.md](ARCHITECTURE.md); ideas set aside are
 | | |
 |---|---|
 | `setup` | first-time setup (`.bat` on Windows, `.command` on macOS) |
-| `syson-chat` | everything else: a menu with Start, Stop, Update, Reimport; or `syson-chat start` and so on. Both run `setup/kit.mjs`. |
+| `syson-chat` | everything else: a menu with Start, Stop, New model, Fork a model, Update, Reimport; or `syson-chat start` and so on. Both run `setup/kit.mjs`. |
 | `bridge/` | the bridge: chat relay, pages and task zip, live sync |
 | `mcp/syson_mcp.py` | the SysON MCP server the chat uses (walkthroughs, finding elements) |
 | `sysml-plugin/` | the `sysml` Claude Code plugin the chat loads: skills, agents, checkers (a copy of its own repository) |
@@ -86,6 +86,28 @@ What to expect:
 - Pages Claude writes (simulation traces, plots, reports) get an **Open** button; the panel menu has **Download task
   bundle (.zip)** and **Open task review**.
 
+## Several models: /new-model and /fork-model
+
+Each model has its own folder, git repository, SysON project, live sync and conversation. Open a model's project in
+SysON and the chat panel works on that model.
+
+Type these in the chat panel (the bridge runs them itself, Claude does not):
+
+- **`/new-model <name>`**: makes `<models>/<name>/<name>.sysml` with an empty package, a git repository tagged
+  `baseline`, a SysON project with live sync, and a task folder `<tasks>/<name>/inputs/`. The answer has a link that
+  opens the new project. From there, the plugin's `intake` and `model` skills build the model in the chat.
+- **`/fork-model <name> [<tag or commit>]`**: copies the model of the project you are in, to make new tasks from it
+  without touching it: at its latest version, or at the tag or commit you give. The fork is a git clone: it keeps the
+  history, its remote `source` is the original, and the tag `baseline` marks the version it started from. It gets its
+  own SysON project and task folder. Forking a large model takes as long as its first import (minutes).
+
+Add `--no-task` to either to skip the task folder. New models go next to the main model's folder; task folders next to
+its task folder. The same commands work in a terminal: `syson-chat new` and `syson-chat fork` (they ask, or take
+`--name <name>`, `--task` / `--no-task`, `--no-browser`, and for fork `--from <model folder>`, `--ref <tag or commit>`).
+
+A SysON project made by hand (a blank project, an upload) has no model folder, so its chat panel only says so: make
+models with `/new-model` instead.
+
 ## The file is the model; SysON's project can be rebuilt
 
 The `.sysml` file (in git) is the model of record. SysON's project is built from it, so it can always be rebuilt:
@@ -118,7 +140,6 @@ SysON code changed, `syson-chat update --rebuild` builds it again. OpenSysML sta
 ## Known limits
 
 - macOS not tried yet (see Status). The image is not published yet: it is built locally.
-- One model per setup; more models are added to `extra` in `syson-chat.config.json` by hand.
 - Live sync: changes at the top level of the file and changed definition declarations are not synced; each inserted
   element takes 12-17 s in SysON.
 - Security model: the bridge accepts only the SysON page on localhost, without a token; any program on this computer

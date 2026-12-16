@@ -132,11 +132,18 @@ One Node program, `setup/kit.mjs`, with two thin launchers, each as `.bat` (Wind
 - `stop` stops the bridge it started and the containers. `update` pulls this repository fast-forward only, gets a newer
   image (`.tar`, registry pull, or `--rebuild` when the SysON source changed since the image's `syson-chat.commit`
   label), and restarts. `reimport` rebuilds the SysON projects from the files.
+- `new` makes a model folder (empty package, git tagged `baseline`), `fork` clones a model's git repository at a chosen
+  version (remote `source`, tag `baseline` at the fork point); both import it into a new SysON project, make a task
+  folder unless `--no-task`, add the model to `extra`, rewrite `bridge/map.json` and POST `/reload` to a running bridge
+  (from this computer only: it refuses a request with an Origin). The chat panel runs them as `/new-model` and
+  `/fork-model`: the bridge spawns the kit, shows its steps as tool lines and ends with a link to the new project.
+- The bridge knows the main model's project (`--project`) and the mapped ones (`--map`, each with its folder and task).
+  Any other SysON project gets no Claude Code, only a note on `/new-model`, so it never works in another model's folder.
 - SysON's database is the Docker volume `syson-gabe_pgdata`. The `.sysml` file is the model of record, so losing the
   volume loses only what lives in SysON alone: diagram layout and walkthroughs.
 - Config: `plugin`, `opensysml`, `image`, `mode`, `model`, `task`, `workspace` (the panel opens only files under it),
-  `project` (editing context of the model's SysON project), `projectId`, `extra` (more `{folder, project}` pairs with
-  live sync).
+  `project` (editing context of the model's SysON project), `projectId`, `extra` (the other models:
+  `{folder, project, projectId, task}`, each with live sync).
 
 ## Packaging and licenses
 

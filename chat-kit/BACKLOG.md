@@ -15,8 +15,7 @@ Items set aside while the architecture (edits, live sync, packaging) is closed f
 ## Chat panel
 
 - New model from an attachment: attach a `.sysml` in the panel and offer "create a new SysON project from this model"
-  (a folder, git, import, live sync), instead of running setup again. Today one model per setup; more go to `extra`
-  in the config by hand.
+  (a folder, git, import, live sync), as `/new-model` does from an empty file today.
 - Publish the image from the fork's CI (multi-arch), so setup and update pull it instead of building it.
 - A sample model in the kit, to try the chat without bringing one.
 
