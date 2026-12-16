@@ -487,13 +487,15 @@ function send(project, text) {
 
 // Panel commands the bridge runs itself, without Claude: they make a model folder and its SysON project with the kit.
 //   /new-model <name> [--no-task]                 a model from scratch
-//   /fork-model <name> [<tag or commit>] [--no-task]   a copy of the model of the open project, at its latest version or the one given
+//   /fork-model <name> [<tag or commit>] [--no-task] [--full]   a copy of the model of the open project, at its latest version
+//                                                 or the one given; the rest of its folder goes to reference/ (--full: kept as is)
 const KIT = path.join(here, '..', 'setup', 'kit.mjs');
 const PANEL_COMMAND = /^\/(new-model|fork-model)\b(.*)$/s;
 const USAGE = {
   'new-model': 'Usage: `/new-model <name>` makes a new empty model, its SysON project and a task folder (add `--no-task` to skip it).',
   'fork-model': 'Usage: `/fork-model <name> [<tag or commit>]` copies the model of this project, at its latest version or the one given, ' +
-    'with its git history, into a new model with its own SysON project and task folder (add `--no-task` to skip it).',
+    'with its git history, into a new model with its own SysON project and task folder (add `--no-task` to skip it). ' +
+    'Only the .sysml files stay at the top; the rest of the source folder goes to `reference/<source>/` (add `--full` to keep it as it is).',
 };
 function panelCommand(project, text) {
   const m = PANEL_COMMAND.exec(text.trim());
@@ -502,15 +504,16 @@ function panelCommand(project, text) {
   if (s.busy) return false;
   const [cmd, words] = [m[1], m[2].trim().split(/\s+/).filter(Boolean)];
   const noTask = words.includes('--no-task');
-  const [name, ref, ...more] = words.filter((w) => w !== '--no-task');
+  const full = words.includes('--full');
+  const [name, ref, ...more] = words.filter((w) => w !== '--no-task' && w !== '--full');
   const id = crypto.randomUUID();
   emit(s, { kind: 'user', id, text });
   emit(s, { kind: 'received', id });
   const finish = (ev) => { if (ev) emit(s, ev); emit(s, { kind: 'done', seconds: 0, denied: [] }); emit(s, { kind: 'status', state: 'idle' }, false); s.busy = false; };
-  if (!name || more.length || (cmd === 'new-model' && ref)) { finish({ kind: 'text', text: USAGE[cmd] }); return true; }
+  if (!name || more.length || (cmd === 'new-model' && (ref || full))) { finish({ kind: 'text', text: USAGE[cmd] }); return true; }
   if (cmd === 'fork-model' && !known(project)) { finish({ kind: 'text', text: 'This SysON project has no model folder to fork: run `/fork-model` from the project of the model you want to copy.' }); return true; }
   const args = [KIT, cmd === 'new-model' ? 'new' : 'fork', '--name', name, noTask ? '--no-task' : '--task', '--no-browser'];
-  if (cmd === 'fork-model') args.push('--from', s.cwd || MAP[project] || CWD, '--ref', ref || 'HEAD');
+  if (cmd === 'fork-model') args.push('--from', s.cwd || MAP[project] || CWD, '--ref', ref || 'HEAD', ...(full ? ['--full'] : []));
   s.busy = true;
   emit(s, { kind: 'status', state: 'running' }, false);
   emit(s, { kind: 'tool', name: 'Kit', detail: cmd === 'new-model' ? `new model ${name}` : `fork of ${path.basename(s.cwd || CWD)} at ${ref || 'its latest version'} as ${name}` });
@@ -521,7 +524,7 @@ function panelCommand(project, text) {
       const line = raw.replace(/\x1b\[[0-9;]*m/g, '').trim();
       if (!line) return;
       out.push(line);
-      if (/^(ok|importing|fork:|model:|task folder)/.test(line)) emit(s, { kind: 'tool', name: 'Kit', detail: line.replace(/^ok\s+/, '') });
+      if (/^(ok|importing|fork:|model:|task folder|kept)/.test(line)) emit(s, { kind: 'tool', name: 'Kit', detail: line.replace(/^ok\s+/, '') });
     });
   }
   child.on('error', (e) => finish({ kind: 'error', text: `Could not run the kit: ${e.message}` }));
@@ -530,7 +533,7 @@ function panelCommand(project, text) {
     if (code !== 0 || !result) { finish({ kind: 'error', text: out.filter((l) => !/^(ok|importing|Container|waiting|warning|note)/.test(l)).pop() || `The kit stopped (exit ${code}).` }); return; }
     reload();
     finish({ kind: 'text', text: `${cmd === 'new-model' ? 'New model' : 'Fork'} **${name}** is ready: \`${rel(result.folder)}\`` +
-      (result.task ? `, task folder \`${rel(result.task)}\`` : '') + (result.ref ? `, from version ${result.ref.slice(0, 8)} (git tag \`baseline\`)` : ', git tag `baseline`') +
+      (result.task ? `, task folder \`${rel(result.task)}\`` : '') + (result.ref ? `, from version ${result.ref.slice(0, 8)} (git tag \`baseline\`)` + (full ? '' : '; the rest of the source folder is in `reference/`') : ', git tag `baseline`') +
       `.\n\n[Open it in SysON](${SYSON_URL}/projects/${result.projectId}/edit): this panel then works on it, with its own conversation and live sync.` });
   });
   return true;
@@ -558,7 +561,7 @@ function pluginCommands() {
 }
 const COMMANDS = [
   { name: 'new-model', args: '<name> [--no-task]', description: 'Make a new empty model: its folder, git, SysON project with live sync, and a task folder.' },
-  { name: 'fork-model', args: '<name> [<tag or commit>] [--no-task]', description: 'Copy the model of this project, at its latest version or the one given, with its history, into a new model to make new tasks from.' },
+  { name: 'fork-model', args: '<name> [<tag or commit>] [--no-task] [--full]', description: 'Copy the model of this project, at its latest version or the one given, with its history, into a new model to make new tasks from. The rest of its folder goes to reference/.' },
   ...pluginCommands(),
 ];
 

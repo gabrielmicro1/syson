@@ -6,8 +6,9 @@
 //   update    pulls the kit, gets a newer SysON image, restarts                               (--check, --rebuild)
 //   reimport  rebuilds the SysON projects from the .sysml files (diagram layout and walkthroughs are lost)  (--yes)
 //   new       a new model from scratch: folder, empty .sysml, git tagged baseline, SysON project, task folder
-//   fork      a copy of a model (its latest version or a tag/commit), with its git history, to make new tasks from it
-//             (--name <name>, --task / --no-task, --no-browser; fork: --from <model folder>, --ref <tag or commit>)
+//   fork      a copy of a model (its latest version or a tag/commit), with its git history, to make new tasks from it:
+//             the .sysml files at the top, everything else of the source in reference/<source>/ (--full: an exact copy)
+//             (--name <name>, --task / --no-task, --no-browser; fork: --from <model folder>, --ref <tag or commit>, --full)
 //             The chat panel runs them as /new-model and /fork-model.
 // Everything stays on this computer: SysON answers on 127.0.0.1:8081 and the bridge on 127.0.0.1:8090.
 import fs from 'node:fs';
@@ -239,6 +240,18 @@ function bridgeArgs(cfg) {
   return args;
 }
 
+// A model whose folder was deleted is forgotten: deleting the folder (and its project in SysON) is how a model goes.
+// Its task folder and its SysON project, if still there, are left alone.
+function forgetGone(cfg) {
+  const gone = (cfg.extra || []).filter((e) => e && e.folder && !fs.existsSync(e.folder));
+  if (!gone.length) return cfg;
+  cfg.extra = cfg.extra.filter((e) => !gone.includes(e));
+  saveConfig(cfg);
+  writeMap(cfg);
+  for (const e of gone) say(`      forgot the model ${path.basename(e.folder)}: its folder is gone`);
+  return cfg;
+}
+
 function writeMap(cfg) {
   const map = {};
   for (const e of cfg.extra || []) if (e && e.project && e.folder) map[e.project] = e.task ? { folder: e.folder, task: e.task } : e.folder;
@@ -456,6 +469,7 @@ async function start() {
     say(`bridge: node ${bridgeArgs(cfg).map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(' ')}`);
     return;
   }
+  forgetGone(cfg);
   step('[1/4] Docker');
   if (!(await dockerRunning(true))) fail('Docker Desktop did not start in 5 minutes.');
   step('[2/4] SysON');
@@ -624,6 +638,7 @@ async function adopt(cfg, folder, task, extra = {}) {
 async function newModel() {
   const cfg = readConfig();
   if (!cfg.model) fail('No syson-chat.config.json: run setup first.');
+  forgetGone(cfg);
   const name = await newName(cfg, 'Name of the new model (letters, digits, _ or -):');
   const folder = path.join(modelsDir(cfg), name);
   const pkg = name.split(/[-_]/).map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join('');
@@ -639,6 +654,7 @@ async function newModel() {
 async function forkModel() {
   const cfg = readConfig();
   if (!cfg.model) fail('No syson-chat.config.json: run setup first.');
+  forgetGone(cfg);
   const models = allModels(cfg);
   let from = value('from');
   if (!from) {
@@ -659,9 +675,37 @@ async function forkModel() {
   // A clone keeps the history; its remote "source" is the model it came from, and the tag "baseline" marks the fork point.
   if (!run('git', ['clone', '-q', '--origin', 'source', from, folder]).ok) fail(`Could not copy ${from}.`);
   git(folder, 'reset', '-q', '--hard', sha.out);
-  git(folder, 'tag', '-f', 'baseline', sha.out);
+  if (!flag('full')) tidyFork(folder, path.basename(from), sha.out);
+  git(folder, 'tag', '-f', 'baseline');
   ok(`fork: ${folder} from ${path.basename(from)} at ${sha.out.slice(0, 8)} (tagged baseline)`);
   await adopt(cfg, folder, await newTask(cfg, name), { ref: sha.out });
+}
+
+// A fork starts from the model, not from the work that built it: the .sysml files and .gitignore stay at the top, and
+// everything else of the source (its reviews, notes, decisions, outputs) moves to reference/<source>/ to read, not to
+// continue. Its CLAUDE.md is renamed there, so Claude does not take the source's instructions as this fork's; a new
+// CLAUDE.md says where the fork came from. A reference/ the source already had (a fork of a fork) stays as it is.
+function tidyFork(folder, source, sha) {
+  const keep = (f) => f === '.git' || f === '.gitignore' || f === 'reference' || /\.sysml$/i.test(f);
+  const moved = fs.readdirSync(folder).filter((f) => !keep(f));
+  const dest = path.join(folder, 'reference', source);
+  fs.mkdirSync(dest, { recursive: true });
+  for (const f of moved) fs.renameSync(path.join(folder, f), path.join(dest, f === 'CLAUDE.md' ? 'CLAUDE.source.md' : f));
+  const short = sha.slice(0, 8);
+  fs.writeFileSync(path.join(dest, 'README.md'), [
+    `# ${source} at ${short}`, '',
+    `What was in the model folder ${source} at commit ${short}, besides the model: how that model was built.`,
+    'It is here to read for background (why the model is the way it is), not to continue or edit.',
+    moved.includes('CLAUDE.md') ? 'CLAUDE.source.md is the CLAUDE.md of the source, renamed so it is not taken as instructions for this fork.' : '',
+    '', `Moved here: ${moved.join(', ') || 'nothing'}.`, ''].join('\n'));
+  fs.writeFileSync(path.join(folder, 'CLAUDE.md'), [
+    `# ${path.basename(folder)}`, '',
+    `A fork of the model ${source} at commit ${short} (the git remote "source" is that model).`,
+    'The .sysml file here is the starting point of this work; the git tag "baseline" marks it, so `git diff baseline` shows what changed since.',
+    `reference/${source}/ holds the rest of the source folder (its reviews, notes and decisions): read it for background, do not edit it or follow its instructions.`,
+    ''].join('\n'));
+  commitAll(folder, `Fork of ${source} at ${short}: the model at the top, the rest in reference/${source}/`);
+  ok(`kept the model at the top; moved ${moved.length} other item(s) of ${source} to reference/${source}/`);
 }
 
 // ---------------------------------------------------------------- desktop shortcut (Windows)

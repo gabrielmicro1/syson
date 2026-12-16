@@ -100,13 +100,20 @@ Type these in the chat panel (the bridge runs them itself, Claude does not):
   without touching it: at its latest version, or at the tag or commit you give. The fork is a git clone: it keeps the
   history, its remote `source` is the original, and the tag `baseline` marks the version it started from. It gets its
   own SysON project and task folder. Forking a large model takes as long as its first import (minutes).
+  The fork starts from the model, not from the work that built it: only the `.sysml` files stay at the top. The rest
+  of the source folder (reviews, notes, decisions, outputs) moves to `reference/<source>/` to read for background, and
+  the source's `CLAUDE.md` is renamed there so the chat does not follow it; a new `CLAUDE.md` says where the fork came
+  from. Add `--full` to keep the source folder exactly as it is.
 
 Add `--no-task` to either to skip the task folder. New models go next to the main model's folder; task folders next to
 its task folder. The same commands work in a terminal: `syson-chat new` and `syson-chat fork` (they ask, or take
-`--name <name>`, `--task` / `--no-task`, `--no-browser`, and for fork `--from <model folder>`, `--ref <tag or commit>`).
+`--name <name>`, `--task` / `--no-task`, `--no-browser`, and for fork `--from <model folder>`, `--ref <tag or commit>`, `--full`).
 
 A SysON project made by hand (a blank project, an upload) has no model folder, so its chat panel only says so: make
 models with `/new-model` instead.
+
+To remove a model, delete its project in SysON and its folder; the kit forgets it at its next `start`, `new` or `fork`.
+Its task folder is left for you to keep or delete.
 
 ## The file is the model; SysON's project can be rebuilt
 
