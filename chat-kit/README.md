@@ -5,9 +5,9 @@ Claude Code login through a small local program (the bridge). Nothing is hosted 
 `127.0.0.1:8081`, the bridge on `127.0.0.1:8090`, and only this computer can reach them.
 
 ```
-Browser: SysON + Chat panel â”€â”€â–º bridge (Node, :8090) â”€â”€â–º your Claude Code CLI â”€â”€â–º sysml plugin + 2 MCP servers
-        â”‚                          â”‚                                              â”œâ”€ OpenSysML: works on the .sysml file
-        â–¼                          â””â”€ live sync: .sysml file â‡„ SysON project      â””â”€ SysON MCP: talks to SysON's API
+Browser: SysON + Chat panel ──► bridge (Node, :8090) ──► your Claude Code CLI ──► sysml plugin + 2 MCP servers
+        │                          │                                              ├─ OpenSysML: works on the .sysml file
+        ▼                          └─ live sync: .sysml file ⇄ SysON project      └─ SysON MCP: talks to SysON's API
 Docker: SysON app (:8081) + PostgreSQL
 ```
 

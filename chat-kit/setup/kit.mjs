@@ -70,7 +70,7 @@ async function ask(question) {
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
   try { return (await rl.question(`      ${question} `)).trim().replace(/^["']|["']$/g, ''); } finally { rl.close(); }
 }
-const yes = async (question) => /^(y|yes|s|si|sÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â­)$/i.test(await ask(`${question} [y/N]`));
+const yes = async (question) => /^(y|yes|s|si|sí)$/i.test(await ask(`${question} [y/N]`));
 
 function readConfig() {
   if (!fs.existsSync(CONFIG)) return {};

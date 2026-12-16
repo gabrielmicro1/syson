@@ -235,9 +235,9 @@ export const ChatView = forwardRef<WorkbenchViewHandle, WorkbenchViewComponentPr
       }
     };
 
-    let status = 'Connectingâ€¦';
+    let status = 'Connecting…';
     if (connection === 'connected') {
-      status = state.busy ? 'Workingâ€¦' : 'Claude Code on this computer';
+      status = state.busy ? 'Working…' : 'Claude Code on this computer';
     } else if (connection === 'offline') {
       status = 'Bridge not running';
     }
